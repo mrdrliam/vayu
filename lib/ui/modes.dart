@@ -107,8 +107,8 @@ extension ConnectionModes on _Shell {
       final allow = await confirm(
         t('تونل شبکهٔ مک', 'Mac network tunnel'),
         t(
-          'بعد از زدن اتصال، مک اجازهٔ مدیر می‌خواهد. مسیرهای اینترنت IPv4 و IPv6 به تونل می‌روند. مسیرهای محلی و DNS سیستم ممکن است بیرون بمانند. قبل از تغییر شبکه، اتصال را قطع کن.',
-          'When you connect, macOS asks for administrator approval. Internet IPv4 and IPv6 routes go through TUN. Local routes and system DNS may bypass it. Disconnect before switching networks.',
+          'مک برای هدایت ترافیک IPv4 و IPv6 اجازهٔ مدیر می‌خواهد. DNS تونل در حالت خودکار از Cloudflare و در صورت خطا از Google استفاده می‌کند. می‌توانی آن را در تنظیمات تغییر بدهی. مسیرهای محلی و DNS سیستم ممکن است بیرون تونل بمانند. قبل از تغییر شبکه قطع کن.',
+          'macOS requests admin approval to route IPv4 and IPv6. Automatic tunnel DNS uses Cloudflare with Google as fallback. You can change it in Settings. Local routes and system DNS may bypass TUN. Disconnect before switching networks.',
         ),
         t('انتخاب TUN', 'Select TUN'),
       );

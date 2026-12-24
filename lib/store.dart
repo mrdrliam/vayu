@@ -66,6 +66,10 @@ class Vayu extends ChangeNotifier {
 
   final AppHost host;
   bool get mobile => host.mobile;
+  String get macDns => switch (data['macDns']) {
+    '1.1.1.1' || '8.8.8.8' || 'original' => data['macDns'] as String,
+    _ => 'auto',
+  };
   Vayu({AppHost? host}) : host = host ?? AppHost.detect();
   final Ranking ranking = Ranking();
   HealthCheck? _checks;
@@ -703,7 +707,7 @@ class Vayu extends ChangeNotifier {
         'config': config,
         'mode': mode,
         'system': system,
-        'resolver': data['dns'],
+        'resolver': host == AppHost.macOS && tun ? macDns : data['dns'],
         'excluded': host.exclusions && tun ? (data['excluded'] ?? []) : [],
         'session': meta,
       }),

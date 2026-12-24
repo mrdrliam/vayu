@@ -7,6 +7,7 @@ import json
 import socket
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -18,12 +19,12 @@ def checksum(raw):
     return ~total & 0xffff
 
 
-def packet(v6, data):
+def packet(v6, data, port=4242, source_port=43102):
     family = socket.AF_INET6 if v6 else socket.AF_INET
     src = socket.inet_pton(family, 'fd76:6179:7500::2' if v6 else '198.18.77.2')
     dst = socket.inet_pton(family, '2001:db8::1' if v6 else '192.0.2.1')
     pseudo = src + dst + struct.pack('!HH', 17, len(data) + 8)
-    udp = struct.pack('!HHHH', 43102, 4242, len(data) + 8, 0) + data
+    udp = struct.pack('!HHHH', source_port, port, len(data) + 8, 0) + data
     udp = udp[:6] + struct.pack('!H', checksum(pseudo + udp) or 65535) + udp[8:]
     if v6:
         ip = struct.pack('!IHBB', 6 << 28, len(udp), 17, 64) + src + dst
@@ -42,6 +43,21 @@ def invoke(proc, method, **kwargs):
             assert response['success'], response
             return response['data']
     raise RuntimeError('The test engine exited early')
+
+
+def check_dns(sending, v6):
+    query = struct.pack('!6H', 0x7ab1, 0x100, 1, 0, 0, 0)
+    query += b'\x03web\x04test\0' + struct.pack('!HH', 28 if v6 else 1, 1)
+    # A separate source port gives the DNS client its own UDP session.
+    sending.send(packet(v6, query, port=53, source_port=43103))
+    reply = sending.recv(4096)
+    udp = reply[4 + (40 if v6 else 20):]
+    assert struct.unpack_from('!HH', udp) == (53, 43103)
+    ident, flags, questions, answers = struct.unpack_from('!4H', udp, 8)
+    assert ident == 0x7ab1 and flags & 0x8000 and flags & 15 == 0
+    assert questions == answers == 1
+    expected = socket.inet_pton(socket.AF_INET6, '2001:db8::44') if v6 else socket.inet_aton('192.0.2.44')
+    assert reply.endswith(expected)
 
 
 def main():
@@ -68,6 +84,13 @@ def main():
                                      'network':'udp', 'port': str(port)}]}
                 }]
             }
+            if len(sys.argv) > 1:
+                # Exercise the actual Swift rules and TUN inbound offline.
+                # Static answers avoid external DNS and the only relay is loopback.
+                native = json.loads(Path(sys.argv[1]).read_text())
+                native['outbounds'][0] = cfg['outbounds'][0]
+                native['dns']['hosts']['full:web.test'] = ['192.0.2.44', '2001:db8::44']
+                cfg.update(native)
             try:
                 for v6 in [False, True]:
                     invoke(proc, 'runXray', xrayJson=json.dumps(cfg))
@@ -81,9 +104,13 @@ def main():
                     assert reply[:4] == struct.pack('!I', socket.AF_INET6 if v6 else socket.AF_INET)
                     assert reply[4] >> 4 == (6 if v6 else 4)
                     assert reply.endswith(answer)
+                    if 'dns' in cfg:
+                        check_dns(sending, v6)
                     invoke(proc, 'stopXray')
                     assert not invoke(proc, 'getXrayState')['running']
                 print('PASS Darwin TUN frame I/O, IPv4, IPv6, loopback UDP and restart')
+                if 'dns' in cfg:
+                    print('PASS DNS A and AAAA through the macOS tunnel without diverting other UDP')
             finally:
                 proc.terminate()
 

@@ -11,8 +11,8 @@ clang -Wall -Wextra -Werror -Wno-unused-function tool/tun_control.c -o "$D/tun_c
 "$D/tun_control"
 clang -Wall -Wextra -Werror -c mac/Channel.c -o "$D/Channel.o"
 swiftc -swift-version 5 mac/Tunnel.swift tool/TunnelTests.swift "$D/Channel.o" -o "$D/tun_swift"
-"$D/tun_swift"
-python3 tool/tun_frames.py
+"$D/tun_swift" "$D/tun-config.json"
+python3 tool/tun_frames.py "$D/tun-config.json"
 umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config tool/local-cert.cnf -keyout "$D/tls-test.key" -out "$D/tls-test.crt" 2>"$D/cert.log"
 trap 'rm -f "$D/tls-test.key"' EXIT

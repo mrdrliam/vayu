@@ -365,6 +365,20 @@ void main() {
         }
         expect(state.tun, !mobile);
         await capture(tester, 'changed$name');
+        if (host == AppHost.macOS) {
+          await tester.tap(find.text('تنظیمات').first);
+          await tester.pumpAndSettle();
+          expect(find.text('DNS تونل'), findsOneWidget);
+          expect(state.macDns, 'auto');
+          await capture(tester, 'tun-dns$name');
+          await tester.tap(find.text('خودکار').first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Google').last);
+          await tester.pumpAndSettle();
+          expect(state.macDns, '8.8.8.8');
+          await tester.tap(find.text('سرورها').first);
+          await tester.pumpAndSettle();
+        }
         await tester.tap(
           find.byKey(ValueKey(mobile ? 'mode-tun' : 'mode-proxy')).first,
         );

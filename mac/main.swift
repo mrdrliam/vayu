@@ -98,7 +98,9 @@ final class App: FlutterAppDelegate {
             let info = try encode(metadata)
             if request["mode"] as? String == "tun" {
               guard !self.proxy.owned else { throw Failure.proxy }
-              answer = try self.tunnel.start(config: config, run: coreStart, stop: self.stopCore)
+              answer = try self.tunnel.start(
+                config: config, resolver: request["resolver"] as? String ?? "auto",
+                run: coreStart, stop: self.stopCore)
               self.session = info
             } else {
               let response = try coreStart(config)

@@ -94,10 +94,12 @@ final class MacTunnel {
 
   // Resolve only the relay, before installing routes. Keep the name in the
   // actual outbound so the original SNI, Host and certificate checks survive.
-  static func prepared(_ config: ObjectMap, uplink: String) throws -> ObjectMap {
+  static func prepared(_ config: ObjectMap, uplink: String, resolver: String) throws -> ObjectMap {
     guard var outputs = config["outbounds"] as? [ObjectMap], outputs.count == 1,
+      let relay = outputs[0]["tag"] as? String,
       let settings = outputs[0]["settings"] as? ObjectMap,
       let incoming = config["inbounds"] as? [ObjectMap],
+      let tunnel = incoming.first?["tag"] as? String,
       incoming.first?["protocol"] as? String == "tun"
     else { throw TunError.setup }
     var cfg = config
@@ -143,12 +145,37 @@ final class MacTunnel {
       guard !answers.isEmpty else { throw TunError.setup }
       hosts["full:" + name.lowercased()] = answers
     }
-    if !hosts.isEmpty {
-      cfg["dns"] = ["hosts": hosts, "servers": ["localhost"]]
-      sock["domainStrategy"] = "ForceIP"
-    }
+    if !hosts.isEmpty { sock["domainStrategy"] = "ForceIP" }
     stream["sockopt"] = sock
     outputs[0]["streamSettings"] = stream
+    if resolver == "original" {
+      if !hosts.isEmpty { cfg["dns"] = ["hosts": hosts, "servers": ["localhost"]] }
+    } else {
+      // A resolver assigned by the access network may ignore a query arriving
+      // from the exit server. Resolve A/AAAA in Xray instead. Numeric HTTPS
+      // endpoints and pinned relay addresses avoid recursive system lookups.
+      let servers: [String]
+      switch resolver {
+      case "1.1.1.1", "8.8.8.8": servers = [resolver]
+      default: servers = ["1.1.1.1", "8.8.8.8"]
+      }
+      let endpoints: [ObjectMap] = servers.map {
+        ["address": "https://" + $0 + "/dns-query", "timeoutMs": 2500]
+      }
+      cfg["dns"] = [
+        "tag": "vayu-doh", "hosts": hosts, "servers": endpoints,
+        "enableParallelQuery": false,
+      ] as ObjectMap
+      outputs.append(["protocol": "dns", "tag": "vayu-resolver", "settings": ObjectMap()])
+      // Only port 53 from the TUN enters the DNS handler. Queries to the
+      // upstream HTTPS resolver always use the selected Xray relay.
+      let rules: [ObjectMap] = [
+        ["type": "field", "inboundTag": ["vayu-doh"], "outboundTag": relay],
+        ["type": "field", "inboundTag": [tunnel], "port": "53", "network": "tcp,udp",
+         "outboundTag": "vayu-resolver"],
+      ]
+      cfg["routing"] = ["domainStrategy": "AsIs", "rules": rules] as ObjectMap
+    }
     cfg["outbounds"] = outputs
     return cfg
   }
@@ -187,12 +214,12 @@ final class MacTunnel {
   }
 
   func start(
-    config: ObjectMap, run: (ObjectMap) throws -> String,
+    config: ObjectMap, resolver: String, run: (ObjectMap) throws -> String,
     stop: () -> Void
   ) throws -> String {
     try Self.preflight()
     guard let link = Self.uplink() else { throw TunError.setup }
-    var cfg = try Self.prepared(config, uplink: link)
+    var cfg = try Self.prepared(config, uplink: link, resolver: resolver)
     let directory = "/private/tmp/vayu-" + UUID().uuidString
     guard mkdir(directory, 0o700) == 0 else { throw TunError.setup }
     let path = directory + "/control"

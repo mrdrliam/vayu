@@ -33,13 +33,18 @@ extension Preferences on _Shell {
     );
     Widget drop(String prop, Map<dynamic, String> choices) =>
         DropdownButton<dynamic>(
-          value: prop == 'minutes' ? s.interval : s.data[prop],
+          value: switch (prop) {
+            'minutes' => s.interval,
+            'macDns' => s.macDns,
+            _ => s.data[prop],
+          },
           underline: const SizedBox(),
           items: [
             for (final k in choices.keys)
               DropdownMenuItem(value: k, child: txt(choices[k]!, 13, peach)),
           ],
-          onChanged: s.working || s.active && prop == 'dns'
+          onChanged:
+              s.working || s.active && (prop == 'dns' || prop == 'macDns')
               ? null
               : (v) => s.option({prop: v}),
         );
@@ -124,10 +129,35 @@ extension Preferences on _Shell {
             gap,
           ] else if (s.host == AppHost.macOS) ...[
             gap,
+            row(
+              L.globe,
+              t('DNS تونل', 'Tunnel DNS'),
+              drop('macDns', {
+                'auto': t('خودکار', 'Automatic'),
+                '1.1.1.1': 'Cloudflare',
+                '8.8.8.8': 'Google',
+                'original': t('بدون تغییر', 'Unchanged'),
+              }),
+            ),
+            Text(switch (s.macDns) {
+              'auto' => t(
+                'برای پیدا کردن آدرس سایت‌ها، وایو از طریق تونل ابتدا Cloudflare و در صورت خطا Google را با DNS روی HTTPS امتحان می‌کند.',
+                'For website addresses, Vayu uses DNS over HTTPS through the tunnel. It tries Cloudflare first and Google if that fails.',
+              ),
+              'original' => t(
+                'درخواست‌های DNS به مقصد اصلی می‌روند. بعضی سرورهای DNS از داخل تونل پاسخ نمی‌دهند.',
+                'DNS requests keep their original destination. Some resolvers may not respond through the tunnel.',
+              ),
+              _ => t(
+                'وایو آدرس سایت‌ها را از سرویس انتخاب‌شده با DNS روی HTTPS از طریق تونل می‌گیرد.',
+                'Vayu requests website addresses from this provider over HTTPS through the tunnel.',
+              ),
+            }, style: style(13, pale)),
+            gap,
             Text(
               t(
-                'مک موقع اتصال برای ساخت رابط موقت utun و مسیرهای IPv4 و IPv6 اجازهٔ مدیر می‌خواهد. تنظیمات DNS و پراکسی سیستم تغییر نمی‌کنند. شبکهٔ محلی، DNS و مسیرهای اختصاصی ممکن است خارج از تونل باشند. قبل از تغییر شبکه قطع کن.',
-                'macOS requests admin approval on connect to create a temporary utun interface and IPv4 and IPv6 routes. System proxy and DNS stay unchanged. Local networks, DNS and more specific routes may bypass TUN. Disconnect before changing networks.',
+                'تنظیمات DNS مک تغییر نمی‌کند. این گزینه فقط برای درخواست‌های پورت ۵۳ داخل تونل است. DNS محلی و مسیرهای اختصاصی ممکن است خارج از تونل باشند.',
+                'This setting only affects port 53 inside TUN. Mac DNS settings stay unchanged. Local DNS and specific routes may bypass the tunnel.',
               ),
               style: style(13, pale),
             ),
@@ -271,7 +301,7 @@ extension Preferences on _Shell {
               ),
             ),
           ),
-          row(L.info, 'Vayu  0.5.1', txt('Xray 26.12.22', 12, pale)),
+          row(L.info, 'Vayu  0.5.2', txt('Xray 26.12.22', 12, pale)),
         ]),
       ],
     );
