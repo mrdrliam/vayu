@@ -22,8 +22,19 @@ extension Upgrades on Vayu {
           .latest(beta: beta)
           .timeout(const Duration(minutes: 1));
       if (disposed) return;
-      if (release?.digest != result.digest) package = null;
-      release = result.newer ? result : null;
+      final next = result.newer ? result : null;
+      final cached = next == null
+          ? null
+          : host == AppHost.android
+          ? await releases.cachedApk(next)
+          : release?.digest == next.digest
+          ? package
+          : null;
+      if (disposed) return;
+      lastReleaseCheck = DateTime.now();
+      releaseCheckFailed = false;
+      release = next;
+      package = cached;
       if (result.newer) {
         message(
           t(
@@ -35,6 +46,7 @@ extension Upgrades on Vayu {
         message(t('آخرین نسخه را داری.', 'Vayu is up to date.'));
       }
     } catch (_) {
+      releaseCheckFailed = true;
       releases.cancel();
       _nextUpdate = now + const Duration(hours: 1).inMilliseconds;
       if (manual)

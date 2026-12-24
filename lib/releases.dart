@@ -6,8 +6,8 @@ import 'package:cryptography/cryptography.dart';
 import 'engine.dart';
 import 'platform/host.dart';
 
-const appVersion = '0.7.0';
-const appBuild = 10;
+const appVersion = '0.7.1';
+const appBuild = 11;
 const releaseKey = 'D5+ZaGtVBtIRNUtQp2K9U18sc4g7/uhrGa8dPR65bCc=';
 const _releases = 'https://github.com/mrdrliam/vayu/releases';
 const packages = {
@@ -44,7 +44,9 @@ class Release {
     this.size,
   );
   Uri get uri => Uri.parse('$_releases/download/v$version/$name');
-  bool get newer => build > appBuild && compareVersion(version, appVersion) > 0;
+  bool get newer => newerThan(appVersion, appBuild);
+  bool newerThan(String installedVersion, int installedBuild) =>
+      build > installedBuild && compareVersion(version, installedVersion) > 0;
   static Future<Release> parse(
     List<int> raw,
     AppHost host, {
@@ -180,6 +182,21 @@ class ReleaseClient {
     );
     if (release.version != tag) throw const FormatException('tag');
     return release;
+  }
+
+  // Android may recreate the activity while the installer or Settings is open.
+  // Never rely on file presence alone when restoring the Install action.
+  Future<File?> cachedApk(Release release) async {
+    if (host != AppHost.android) return null;
+    try {
+      final dir = Directory(
+        (await platform.invokeMethod<String>('updateDir'))!,
+      );
+      final file = File.fromUri(dir.uri.resolve(release.name));
+      return await release.valid(file) ? file : null;
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<File> download(Release release, void Function(int) progress) async {

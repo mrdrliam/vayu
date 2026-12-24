@@ -49,10 +49,84 @@ extension Preferences on _Shell {
               : (v) => s.option({prop: v}),
         );
     return ListView(
+      controller: settingsScroll,
       padding: const EdgeInsets.only(bottom: 20),
       children: [
         heading(t('تنظیمات', 'Settings'), 0),
         largeGap,
+        if (s.release case final release?)
+          group(t('نسخهٔ جدید آماده است', 'Update available'), [
+            row(
+              L.shieldCheck,
+              'Vayu  ' + release.version,
+              txt(bytes(release.size), 12, mint),
+            ),
+            Text(release.notes, style: style(13, pale)),
+            gap,
+            if (s.progress case final percent?) ...[
+              row(
+                L.arrowDownLeft,
+                percent == 100
+                    ? t('بررسی صحت فایل…', 'Verifying file…')
+                    : t('در حال دانلود', 'Downloading'),
+                txt('$percent%', 13, mint),
+              ),
+              LinearProgressIndicator(
+                value: percent / 100,
+                color: mint,
+                backgroundColor: edge,
+              ),
+            ] else if (s.checking)
+              const LinearProgressIndicator()
+            else if (s.package == null)
+              primary(
+                t('دانلود نسخه', 'Download'),
+                L.arrowDownLeft,
+                s.getPackage,
+              )
+            else if (s.active)
+              Text(
+                t(
+                  'برای نصب ابتدا اتصال را قطع کن.',
+                  'Disconnect before installing.',
+                ),
+                style: style(13, peach),
+              )
+            else ...[
+              row(
+                L.circleCheck,
+                t('صحت فایل تأیید شد', 'Package verified'),
+                const Icon(L.check, size: 18, color: mint),
+              ),
+              primary(
+                s.host.worker
+                    ? t('نمایش بسته', 'Show package')
+                    : t('نصب نسخه', 'Install update'),
+                L.check,
+                s.working
+                    ? null
+                    : () async {
+                        if (s.host.worker ||
+                            await confirm(
+                              t('نصب به‌روزرسانی', 'Install update'),
+                              s.host == AppHost.macOS
+                                  ? t(
+                                      'وایو جایگزین و دوباره اجرا می‌شود.',
+                                      'Replace Vayu and restart the app?',
+                                    )
+                                  : t(
+                                      'فایل تأیید شده است. نصب‌کنندهٔ اندروید باز می‌شود.',
+                                      'The package is verified. Open the Android installer?',
+                                    ),
+                              t('ادامه', 'Continue'),
+                            )) {
+                          await s.installPackage();
+                        }
+                      },
+              ),
+            ],
+            gap,
+          ]),
         group(t('اتصال', 'Connection'), [
           modeSwitch(settings: true),
           if (s.active)
@@ -437,7 +511,29 @@ extension Preferences on _Shell {
             ),
         ]),
         group(t('به‌روزرسانی وایو', 'Vayu updates'), [
-          row(L.info, 'Vayu  $appVersion', txt('Xray 26.12.22', 12, pale)),
+          row(
+            L.info,
+            'Vayu  $appVersion  ·  $appBuild',
+            txt('Xray 26.12.22', 12, pale),
+          ),
+          if (s.host != AppHost.ios && !s.checking) ...[
+            if (s.releaseCheckFailed)
+              Text(
+                t(
+                  'نسخهٔ جدید بررسی نشد. دوباره تلاش کن.',
+                  'Update check failed. Try again.',
+                ),
+                style: style(12, peach),
+              )
+            else if (s.lastReleaseCheck case final time?)
+              row(
+                s.release == null ? L.circleCheck : L.arrowDownLeft,
+                s.release == null
+                    ? t('وایو به‌روز است', 'Vayu is up to date')
+                    : t('نسخهٔ جدید موجود است', 'Update available'),
+                txt(TimeOfDay.fromDateTime(time).format(context), 12, mint),
+              ),
+          ],
           if (s.host == AppHost.ios)
             Text(
               t(
@@ -508,6 +604,15 @@ extension Preferences on _Shell {
               ),
               style: style(12, pale),
             ),
+            if (s.release != null)
+              TextButton(
+                onPressed: () => settingsScroll.animateTo(
+                  0,
+                  duration: const Duration(milliseconds: 330),
+                  curve: Curves.easeOutCubic,
+                ),
+                child: Text(t('مشاهدهٔ نسخهٔ جدید', 'View update')),
+              ),
             TextButton(
               onPressed: s.updating ? null : () => s.checkVersion(manual: true),
               child: Text(
@@ -516,58 +621,6 @@ extension Preferences on _Shell {
                     : t('بررسی نسخهٔ جدید', 'Check for updates'),
               ),
             ),
-            if (s.release case final release?) ...[
-              const Divider(),
-              row(
-                L.shieldCheck,
-                'Vayu  ' + release.version,
-                txt(bytes(release.size), 12, mint),
-              ),
-              Text(release.notes, style: style(13, pale)),
-              gap,
-              if (s.progress != null)
-                LinearProgressIndicator(value: s.progress! / 100)
-              else if (s.package == null)
-                primary(
-                  t('دانلود نسخه', 'Download'),
-                  L.arrowDownLeft,
-                  s.getPackage,
-                )
-              else if (s.active || s.working)
-                Text(
-                  t(
-                    'برای نصب ابتدا اتصال را قطع کن.',
-                    'Disconnect before installing.',
-                  ),
-                  style: style(13, peach),
-                )
-              else
-                primary(
-                  s.host.worker
-                      ? t('نمایش بسته', 'Show package')
-                      : t('نصب نسخه', 'Install update'),
-                  L.check,
-                  () async {
-                    if (s.host.worker ||
-                        await confirm(
-                          t('نصب به‌روزرسانی', 'Install update'),
-                          s.host == AppHost.macOS
-                              ? t(
-                                  'وایو جایگزین و دوباره اجرا می‌شود.',
-                                  'Replace Vayu and restart the app?',
-                                )
-                              : t(
-                                  'فایل تأیید شده است. نصب‌کنندهٔ اندروید باز می‌شود.',
-                                  'The package is verified. Open the Android installer?',
-                                ),
-                          t('ادامه', 'Continue'),
-                        )) {
-                      await s.installPackage();
-                    }
-                  },
-                ),
-              gap,
-            ],
           ],
         ]),
       ],

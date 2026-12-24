@@ -47,6 +47,8 @@ class Vayu extends ChangeNotifier {
   File? package;
   int? progress;
   bool checking = false;
+  DateTime? lastReleaseCheck;
+  bool releaseCheckFailed = false;
   int _nextUpdate = 0;
   String? busy;
   bool loaded = false,

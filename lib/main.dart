@@ -136,6 +136,7 @@ class _Shell extends State<Shell> {
   Vayu get s => widget.store;
   String t(String p, String en) => s.t(p, en);
   final search = TextEditingController();
+  final settingsScroll = ScrollController(keepScrollOffset: false);
   int page = 0, filter = 0;
   String query = '', source = '';
   bool wide = false;
@@ -165,6 +166,7 @@ class _Shell extends State<Shell> {
   @override
   void dispose() {
     s.toggle = null;
+    settingsScroll.dispose();
     search.dispose();
     super.dispose();
   }
@@ -393,12 +395,38 @@ class _Shell extends State<Shell> {
                     chosen ? peach : pale,
                     chosen ? FontWeight.w800 : FontWeight.w500,
                   );
-                  final icon = Icon(
+                  final available = i == 3 && s.release != null;
+                  final symbol = Icon(
                     items[i].$1,
                     color: chosen ? peach : pale,
                     size: wide ? 18 : 22,
                   );
+                  final icon = available
+                      ? Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            symbol,
+                            PositionedDirectional(
+                              end: -3,
+                              top: -3,
+                              child: Container(
+                                key: const ValueKey('update-available'),
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: mint,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: bg, width: 1.5),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : symbol;
                   return Semantics(
+                    hint: available
+                        ? t('نسخهٔ جدید موجود است', 'Update available')
+                        : null,
                     selected: chosen,
                     button: true,
                     child: Material(
