@@ -1,0 +1,53 @@
+name: Desktop builds
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Build ${{ matrix.host }} x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: linux
+            runner: ubuntu-24.04
+            bundle: build/linux/x64/release/bundle
+          - host: windows
+            runner: windows-2022
+            bundle: build/windows/x64/runner/Release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+      - name: Install GTK and Secret Service headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev
+      - run: python tool/native.py ${{ matrix.host }}
+      - run: flutter pub get --enforce-lockfile
+      - run: dart analyze
+      - run: flutter test --no-pub
+      - run: flutter build ${{ matrix.host }} --release --no-pub
+      - name: Check the bundled Xray worker with a loopback server
+        run: python tool/desktop_check.py ${{ matrix.bundle }}
+      - name: Copy third party notices
+        run: python -c "import shutil;shutil.copytree('licenses','${{ matrix.bundle }}/licenses')"
+      - if: runner.os == 'Linux'
+        run: tar -czf Vayu-linux-x64.tar.gz -C ${{ matrix.bundle }} .
+      - if: runner.os == 'Windows'
+        run: Compress-Archive -Path ${{ matrix.bundle }}/* -DestinationPath Vayu-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vayu-${{ matrix.host }}-x64
+          path: Vayu-${{ matrix.host }}-x64.*
+          if-no-files-found: error

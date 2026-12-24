@@ -1,0 +1,292 @@
+import 'dart:convert';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vayu/main.dart';
+import 'package:vayu/store.dart';
+import 'package:vayu/engine.dart';
+
+const id = '11111111-1111-4111-8111-111111111111';
+const addr = '127.0.0.1';
+const vless = 'vless://$id@$addr:19890?security=none&type=tcp#Local';
+final vmess =
+    'vmess://' +
+    base64Encode(
+      utf8.encode(
+        jsonEncode({
+          'id': id,
+          'ps': 'سرویس آزمایشی',
+          'add': 'example.org',
+          'port': '443',
+          'net': 'ws',
+          'tls': 'tls',
+          'host': 'example.org',
+          'path': '/demo',
+        }),
+      ),
+    );
+Json example(int i) => {
+  'protocol': ['vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria'][i % 5],
+  'settings': {'address': 'test$i.example', 'port': 443, 'id': id},
+  'tag': [
+    'Amsterdam  •  01',
+    'Frankfurt  •  02',
+    'Stockholm  •  03',
+    'Paris  •  04',
+    'London  •  05',
+    'برلین - نام بسیار طولانی برای آزمون نمایش متن در صفحه کوچک بدون سرریز',
+  ][i % 6],
+  'streamSettings': {
+    'network': ['raw', 'ws', 'grpc', 'tcp', 'hysteria'][i % 5],
+    'security': ['reality', 'tls', 'tls', 'none', 'tls'][i % 5],
+  },
+};
+
+Future<void> capture(WidgetTester t, String name) async {
+  if (Platform.environment['VAYU_SHOTS'] == null) return;
+  final surface = t.firstRenderObject<RenderRepaintBoundary>(
+    find.byKey(const Key('screen')),
+  );
+  await t.runAsync(() async {
+    final image = await surface.toImage(pixelRatio: 1);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File(
+      Platform.environment['VAYU_SHOTS']! + '/$name.png',
+    ).writeAsBytes(data!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('Legacy VMess migration and parser boundaries', () async {
+    final o = legacyVMess(vmess);
+    expect(o['settings']['id'], id);
+    expect(o['streamSettings']['wsSettings']['host'], 'example.org');
+    expect(o['streamSettings']['tlsSettings']['serverName'], 'example.org');
+    expect(() => legacyVMess('vmess://invalid'), throwsA(anything));
+    expect(() => parseNodes('invalid!'), throwsA(isA<Problem>()));
+    expect(
+      () => fetchSubscription('http://127.0.0.1', 'test'),
+      throwsA(isA<Problem>()),
+    );
+    expect(
+      runtimeConfig(example(0), 51412, false)['inbounds'][0]['listen'],
+      '127.0.0.1',
+    );
+    expect(
+      runtimeConfig(example(0), 51412, true)['inbounds'][0]['protocol'],
+      'tun',
+    );
+  });
+  test(
+    'Real libXray conversion, de-duplication, partial import, safe update',
+    () async {
+      final bin = Platform.environment['VAYU_PROBE'];
+      final dispatcher =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      dispatcher.setMockMethodCallHandler(platform, (call) async {
+        if (call.method == 'save') return '';
+        if (bin != null) {
+          final p = await Process.start(bin, []);
+          p.stdin.writeln(call.arguments);
+          await p.stdin.close();
+          final response = await utf8.decoder
+              .bind(p.stdout)
+              .transform(const LineSplitter())
+              .firstWhere((s) => s.startsWith('{'));
+          await p.exitCode;
+          return response;
+        }
+        return jsonEncode({
+          'success': true,
+          'data': {
+            'outbounds': [example(0)],
+          },
+        });
+      });
+      final state = Vayu();
+      final text = [
+        vless,
+        vless,
+        vmess,
+        'trojan://abc@example.com:443?security=tls#France',
+        'ss://YWVzLTI1Ni1nY206cGFzc3dvcmQ=@example.com:8388#Tokyo',
+        'hysteria2://secret@example.com:443#HY',
+        'invalid://not-a-supported-node',
+      ].join('\n');
+      await state.importText(base64Encode(utf8.encode(text)));
+      expect(state.nodes.length, bin == null ? 2 : 5);
+      expect(state.alert, contains('ناسازگار'));
+      final prev = state.data;
+      await expectLater(
+        state.importText('invalid!', replace: state.groups.single),
+        throwsA(isA<Problem>()),
+      );
+      expect(state.data, prev);
+      await state.star(state.current!);
+      expect(state.favorite(state.current!), true);
+      await state.remove(group: state.groups.first);
+      expect(state.nodes, isEmpty);
+      dispatcher.setMockMethodCallHandler(platform, null);
+    },
+  );
+  test('No change to the live profile cache when saving fails', () async {
+    final state = Vayu();
+    await expectLater(
+      state.commit({'selected': 'other'}),
+      throwsA(isA<Problem>()),
+    );
+    expect(state.data.containsKey('selected'), false);
+  });
+  test('QR image import round trip', () async {
+    final recording = ui.PictureRecorder();
+    final canvas = ui.Canvas(recording);
+    canvas.drawColor(const Color(0xffffffff), ui.BlendMode.src);
+    canvas.translate(64, 64);
+    QrPainter(
+      data: vless,
+      version: QrVersions.auto,
+      gapless: true,
+    ).paint(canvas, const Size.square(512));
+    final png = await recording.endRecording().toImage(640, 640);
+    final bytes = await png.toByteData(format: ui.ImageByteFormat.png);
+    png.dispose();
+    final d = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    d.setMockMethodCallHandler(
+      platform,
+      (c) async => bytes!.buffer.asUint8List(),
+    );
+    try {
+      expect(await pickQR(), vless);
+    } finally {
+      d.setMockMethodCallHandler(platform, null);
+    }
+  });
+  setUpAll(() async {
+    for (final font in {
+      'Manrope': 'assets/Manrope.ttf',
+      'Vazir': 'assets/Vazir.ttf',
+      'packages/lucide_icons_flutter/Lucide':
+          'packages/lucide_icons_flutter/assets/lucide.ttf',
+    }.entries) {
+      await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
+    }
+  });
+  for (final size in [
+    const Size(390, 844),
+    const Size(1152, 760),
+    const Size(320, 568),
+    const Size(900, 600),
+  ]) {
+    testWidgets(
+      'Bilingual console, input validation, keyboard and long lists at $size',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final mobile = size.width < 880;
+        final state = Vayu(android: mobile)..loaded = true;
+        final dispatcher =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        dispatcher.setMockMethodCallHandler(platform, (c) async => '');
+        await tester.pumpWidget(
+          RepaintBoundary(key: const Key('screen'), child: Client(state)),
+        );
+        await tester.runAsync(() async {
+          await precacheImage(
+            const AssetImage('assets/dawn.png'),
+            tester.element(find.byType(Shell)),
+          );
+        });
+        await tester.pumpAndSettle();
+        final name = size.width.toInt().toString();
+        await capture(tester, 'empty$name');
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, isNotNull);
+        await tester.tap(find.byType(Power));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'not a config');
+        await tester.tap(find.text('ذخیره'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('کانفیگ سازگار'), findsOneWidget);
+        await tester.tap(find.byTooltip('بستن').first);
+        await tester.pumpAndSettle();
+        final nodes = List.generate(12, example);
+        state.data['groups'] = [
+          {
+            'id': 'one',
+            'name': 'My test subscription',
+            'url': 'https://example.org',
+            'updated': now,
+            'info': 'total=234234234;download=12123',
+            'nodes': nodes,
+          },
+        ];
+        state.data['selected'] = nodeId(nodes.first);
+        state.data['favorites'] = [nodeId(nodes.first)];
+        state.update();
+        await tester.pumpAndSettle();
+        await capture(tester, 'main$name');
+        for (final (i, ms) in [834, 792, 956, 1119, 883, -1].indexed) {
+          state.ranking.record(nodes[i], ms);
+        }
+        state.ranking.record(nodes[0], 841);
+        state.data['automatic'] = true;
+        state.update();
+        await tester.pumpAndSettle();
+        await capture(tester, 'smart$name');
+        expect(state.tun, mobile);
+        await tester.tap(
+          find.byKey(ValueKey(mobile ? 'mode-proxy' : 'mode-tun')).first,
+        );
+        await tester.pumpAndSettle();
+        if (!mobile) {
+          expect(state.tun, false);
+          await tester.tap(find.text('انصراف'));
+          await tester.pumpAndSettle();
+          expect(state.tun, false);
+          await tester.tap(find.byKey(const ValueKey('mode-tun')).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('انتخاب TUN'));
+          await tester.pumpAndSettle();
+        }
+        expect(state.tun, !mobile);
+        await capture(tester, 'changed$name');
+        await tester.tap(
+          find.byKey(ValueKey(mobile ? 'mode-tun' : 'mode-proxy')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(state.tun, mobile);
+        await tester.tap(find.text('سرورها').first);
+        await tester.pumpAndSettle();
+        await capture(tester, 'ranked$name');
+        state.data['automatic'] = false;
+        state.update();
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).first, 'طولانی');
+        await tester.pumpAndSettle();
+        expect(find.textContaining('برلین'), findsNWidgets(2));
+        await tester.tap(find.text('اشتراک‌ها').first);
+        await tester.pumpAndSettle();
+        expect(find.text('My test subscription'), findsOneWidget);
+        await tester.tap(find.text('تنظیمات').first);
+        await tester.pumpAndSettle();
+        await capture(tester, 'options$name');
+        await tester.tap(find.text('EN'));
+        await tester.pumpAndSettle();
+        expect(find.text('Settings'), findsWidgets);
+        await tester.tap(find.text('Servers').first);
+        await tester.pumpAndSettle();
+        await capture(tester, 'english$name');
+        expect(tester.takeException(), null);
+        dispatcher.setMockMethodCallHandler(platform, null);
+      },
+    );
+  }
+}
