@@ -1,15 +1,16 @@
 import 'dart:convert';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:vayu/engine.dart';
 import 'package:vayu/main.dart';
 import 'package:vayu/platform/host.dart';
 import 'package:vayu/store.dart';
-import 'package:vayu/engine.dart';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const addr = '127.0.0.1';
@@ -170,6 +171,7 @@ void main() {
   });
   setUpAll(() async {
     for (final font in {
+      'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
       'Manrope': 'assets/Manrope.ttf',
       'Vazir': 'assets/Vazir.ttf',
       'packages/lucide_icons_flutter/Lucide':
@@ -178,21 +180,24 @@ void main() {
       await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
     }
   });
-  for (final size in [
-    const Size(390, 844),
-    const Size(1152, 760),
-    const Size(320, 568),
-    const Size(900, 600),
+  for (final (host, size) in [
+    for (final host in [AppHost.android, AppHost.ios]) ...[
+      (host, const Size(390, 844)),
+      (host, const Size(320, 568)),
+    ],
+    (AppHost.macOS, const Size(1152, 760)),
+    (AppHost.macOS, const Size(900, 600)),
+    (AppHost.windows, const Size(1152, 760)),
+    (AppHost.linux, const Size(900, 600)),
   ]) {
     testWidgets(
-      'Bilingual console, input validation, keyboard and long lists at $size',
+      '${host.name} bilingual console, input validation, keyboard and long lists at $size',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
         addTearDown(tester.view.reset);
-        final mobile = size.width < 880;
-        final state = Vayu(host: mobile ? AppHost.android : AppHost.macOS)
-          ..loaded = true;
+        final mobile = host.mobile;
+        final state = Vayu(host: host)..loaded = true;
         final dispatcher =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         dispatcher.setMockMethodCallHandler(platform, (c) async => '');
@@ -206,7 +211,7 @@ void main() {
           );
         });
         await tester.pumpAndSettle();
-        final name = size.width.toInt().toString();
+        final name = '-${host.name}-${size.width.toInt()}';
         await capture(tester, 'empty$name');
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
