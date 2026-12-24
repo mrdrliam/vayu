@@ -27,12 +27,26 @@ android {
         versionName = flutter.versionName
     }
 
+    // Default builds load the native libraries directly from the APK.
+    // Opt into compression for smaller downloads at the cost of extraction.
+    packaging.jniLibs.useLegacyPackaging = providers.gradleProperty("compactApk").orNull == "true"
+
+    val signingPath = System.getenv("VAYU_KEYSTORE")
+    if (!signingPath.isNullOrBlank()) {
+        signingConfigs.create("distribution") {
+            storeFile = file(signingPath)
+            storePassword = System.getenv("VAYU_STORE_PASSWORD")
+            keyAlias = System.getenv("VAYU_KEY_ALIAS")
+            keyPassword = System.getenv("VAYU_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("distribution") ?: signingConfigs.getByName("debug")
         }
     }
 }
