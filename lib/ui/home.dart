@@ -79,20 +79,12 @@ extension Dashboard on _Shell {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0x66040d24),
-                  const Color(0x22080f24),
+                colors: const [
+                  Color(0x66040d24),
+                  Color(0x22080f24),
                   Colors.transparent,
-                  color,
-                  color,
                 ],
-                stops: [
-                  0,
-                  .28,
-                  (topInset + hero - 34) / sceneHeight,
-                  (topInset + hero + 65) / sceneHeight,
-                  1,
-                ],
+                stops: [0, .28, (topInset + hero - 34) / sceneHeight],
               ),
             ),
           ),
@@ -104,6 +96,20 @@ extension Dashboard on _Shell {
           child: Stack(
             children: [
               if (!edgeHome) ...backdrop,
+              // The lower fade travels with the footer on short screens.
+              Positioned.fill(
+                top: hero - 34,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, color],
+                      stops: [0, (34 + 65) / (footer + 34)],
+                    ),
+                  ),
+                ),
+              ),
               if (!wide) header(),
               Positioned(
                 top: top,
