@@ -153,7 +153,10 @@ Json migrate(Map obj) {
   return out;
 }
 
-Future<({List<Json> nodes, int rejected})> parseNodes(String source) async {
+Future<({List<Json> nodes, int rejected})> parseNodes(
+  String source, {
+  bool Function()? canceled,
+}) async {
   if (source.length > 2097152) throw Problem('size');
   var body = source.trim();
   if (!body.contains('://') && !body.startsWith('{') && !body.startsWith('[')) {
@@ -218,6 +221,7 @@ Future<({List<Json> nodes, int rejected})> parseNodes(String source) async {
   if (candidates.length > 1500) throw Problem('size');
   final unique = <String, Json>{};
   for (final input in candidates) {
+    if (canceled?.call() == true) throw Problem('cancelled');
     if (input.length > 65536) {
       rejected++;
       continue;
@@ -280,16 +284,27 @@ Future<({List<Json> nodes, int rejected})> parseNodes(String source) async {
   return (nodes: unique.values.toList(), rejected: rejected);
 }
 
-Future<({String text, String info})> fetchSubscription(
+class FeedResponse {
+  final String? text;
+  final String? info;
+  final String? etag;
+  final String? modified;
+  const FeedResponse(this.text, {this.info, this.etag, this.modified});
+}
+
+Future<FeedResponse> fetchSubscription(
   String url,
   String agent, [
   String authorization = '',
+  Json? previous,
+  void Function(HttpClient)? onClient,
 ]) async {
   var uri = Uri.parse(url);
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
     ..userAgent = agent;
-  Future<({String text, String info})> read() async {
+  onClient?.call(client);
+  Future<FeedResponse> read() async {
     for (int i = 0; i < 4; i++) {
       if (uri.scheme != 'https' || uri.host.isEmpty || uri.userInfo.isNotEmpty)
         throw Problem('https');
@@ -297,6 +312,10 @@ Future<({String text, String info})> fetchSubscription(
       req.followRedirects = false;
       if (authorization.isNotEmpty)
         req.headers.set('Authorization', authorization);
+      final etag = previous?['etag'];
+      final modified = previous?['modified'];
+      if (etag is String) req.headers.set('If-None-Match', etag);
+      if (modified is String) req.headers.set('If-Modified-Since', modified);
       final res = await req.close();
       if (res.isRedirect && res.headers.value('location') != null) {
         final next = uri.resolve(res.headers.value('location')!);
@@ -304,16 +323,22 @@ Future<({String text, String info})> fetchSubscription(
         uri = next;
         continue;
       }
+      FeedResponse response(String? text) => FeedResponse(
+        text,
+        info: res.headers.value('subscription-userinfo'),
+        etag: res.headers.value('etag'),
+        modified: res.headers.value('last-modified'),
+      );
+      if (res.statusCode == 304 && (etag != null || modified != null)) {
+        return response(null);
+      }
       if (res.statusCode != 200) throw Problem('http');
       final bytes = BytesBuilder(copy: false);
       await for (final block in res) {
         if (bytes.length + block.length > 2097152) throw Problem('size');
         bytes.add(block);
       }
-      return (
-        text: utf8.decode(bytes.takeBytes()),
-        info: res.headers.value('subscription-userinfo') ?? '',
-      );
+      return response(utf8.decode(bytes.takeBytes()));
     }
     throw Problem('redirect');
   }

@@ -66,6 +66,11 @@ extension Dashboard on _Shell {
           child: Image.asset(
             'assets/dawn.png',
             fit: BoxFit.fill,
+            cacheWidth: s.host == AppHost.android && !wide
+                ? (c.maxWidth * MediaQuery.devicePixelRatioOf(context))
+                      .round()
+                      .clamp(480, 960)
+                : null,
             excludeFromSemantics: true,
           ),
         ),
@@ -145,13 +150,20 @@ extension Dashboard on _Shell {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        s.duration,
-                        style: style(15, const Color(0xffd4ddfc)).copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          letterSpacing: 2.2,
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: s.seconds,
+                        builder: (_, __, ___) => Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            s.duration,
+                            style: style(15, const Color(0xffd4ddfc)).copyWith(
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              letterSpacing: 2.2,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -197,17 +209,27 @@ extension Dashboard on _Shell {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    Row(
-                      children: [
-                        stat(
-                          L.arrowDownLeft,
-                          t('دانلود', 'Download'),
-                          s.down,
-                          mint,
+                    RepaintBoundary(
+                      child: ValueListenableBuilder<int>(
+                        valueListenable: s.counters,
+                        builder: (_, __, ___) => Row(
+                          children: [
+                            stat(
+                              L.arrowDownLeft,
+                              t('دانلود', 'Download'),
+                              s.down,
+                              mint,
+                            ),
+                            Container(height: 32, width: 1, color: edge),
+                            stat(
+                              L.arrowUpRight,
+                              t('آپلود', 'Upload'),
+                              s.up,
+                              peach,
+                            ),
+                          ],
                         ),
-                        Container(height: 32, width: 1, color: edge),
-                        stat(L.arrowUpRight, t('آپلود', 'Upload'), s.up, peach),
-                      ],
+                      ),
                     ),
                     modeSwitch(),
                     Material(

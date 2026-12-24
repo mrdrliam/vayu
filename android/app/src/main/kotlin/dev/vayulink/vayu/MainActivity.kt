@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec
 import libXray.LibXray
 import org.json.JSONObject
 
-private class Vault(context: Context) {
+internal class Vault(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "vayu.enc"))
 
     private fun key(): SecretKey {
@@ -66,6 +66,14 @@ private class Vault(context: Context) {
 }
 
 class MainActivity : FlutterActivity() {
+    private var bridge: MethodChannel? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        bridge?.let { RefreshJob.detach(it) }
+        bridge = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     private var imageResult: MethodChannel.Result? = null
     private var request: Pair<String, MethodChannel.Result>? = null
 
@@ -89,7 +97,10 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         val vault = Vault(this)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "vayu/native").setMethodCallHandler {
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "vayu/native")
+        bridge = channel
+        RefreshJob.attach(channel)
+        channel.setMethodCallHandler {
             call,
             result ->
             val arg = call.arguments as? String ?: ""
@@ -138,6 +149,15 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "session" -> result.success(Tunnel.session)
+                "scheduleRefresh" -> {
+                    val minutes = (call.arguments as? Number)?.toInt() ?: 0
+                    try {
+                        RefreshJob.schedule(this, minutes)
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("schedule", null, null)
+                    }
+                }
                 else ->
                     Tunnel.queue.execute {
                         try {

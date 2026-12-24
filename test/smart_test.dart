@@ -50,7 +50,7 @@ class MemoryStore extends Vayu {
   int imports = 0;
   MemoryStore(this.simulated) : super(host: AppHost.macOS);
   @override
-  HealthCheck newCheck() => simulated;
+  HealthCheck newCheck() => active ? Simulated(simulated.attempts) : simulated;
   @override
   Future<void> commit(Json delta) async {
     data = {...data, ...delta};
@@ -268,4 +268,109 @@ void main() {
       expect(s.ranking.history.length, 1);
     },
   );
+  MemoryStore subscribed(Simulated check) {
+    final s = MemoryStore(check);
+    s.data.addAll({
+      'seedV2': true,
+      'healthConsent': true,
+      'ready': true,
+      'groups': [
+        {
+          'id': 'feed',
+          'url': 'https://subscription.example/profiles',
+          'updated': now,
+          'nodes': candidates,
+        },
+      ],
+    });
+    return s;
+  }
+
+  test(
+    'Maintenance prepares three routes quietly and reuses a fresh winner',
+    () async {
+      final check = Simulated([123]);
+      final s = subscribed(check);
+      expect(s.interval, 5);
+      await Future.wait([s.checkAuto(), s.checkAuto(background: true)]);
+      expect(check.sizes, [3]);
+      expect(s.ranking.history.length, 3);
+      expect(s.data['quality'].length, 3);
+      expect(s.active, false);
+      expect(s.working, false);
+      expect(s.alert, isNull);
+      expect(calls, isEmpty);
+      await s.checkAuto();
+      expect(check.sizes, [3]);
+      await s.action('smart', () => s.test(s.nodes, fastest: true));
+      expect(check.sizes, [
+        3,
+      ], reason: 'Existing good result skips a second batch');
+      expect(s.verified, true);
+      expect(s.activeDelay, 123);
+      expect(calls.where((m) => m == 'start'), hasLength(1));
+    },
+  );
+
+  test('Prepared connection failure falls back to fresh candidates', () async {
+    final check = Simulated([-1, 202]);
+    final s = subscribed(check);
+    s.ranking.record(candidates.first, 110);
+    await s.action('smart', () => s.test(s.nodes, fastest: true));
+    expect(s.verified, true);
+    expect(s.activeDelay, 202);
+    expect(s.current, isNot(candidates.first));
+    expect(check.sizes, [6]);
+    expect(calls.where((m) => m == 'stop'), hasLength(1));
+  });
+
+  test(
+    'Manual mode, no consent and active connections suppress preparation',
+    () async {
+      final check = Simulated([]);
+      final s = subscribed(check);
+      s.data['minutes'] = 0;
+      await s.checkAuto(background: true);
+      s.data.remove('minutes');
+      s.data['auto'] = 6;
+      expect(s.interval, 360);
+      s.data['healthConsent'] = false;
+      await s.checkAuto();
+      s.data['healthConsent'] = true;
+      s.session = {'id': 'active'};
+      await s.checkAuto(background: true);
+      expect(check.sizes, isEmpty);
+      expect(s.active, true);
+    },
+  );
+
+  test('A foreground action cancels a warmup before using the core', () async {
+    final check = Simulated([], wait: true);
+    final s = subscribed(check);
+    final work = s.checkAuto(background: true);
+    expect(check.sizes, [3]);
+    var ran = false;
+    await s.action('connect', () async {
+      ran = true;
+      expect(check.canceled, true);
+    });
+    await work;
+    expect(ran, true);
+    expect(s.ranking.history, isEmpty);
+    expect(s.working, false);
+    expect(s.alert, isNull);
+  });
+
+  test('Preparation respects scope, local addresses and encryption', () async {
+    final check = Simulated([]);
+    final s = subscribed(check);
+    candidates[0]['settings']['address'] = '127.0.0.1';
+    candidates[1]['streamSettings']['security'] = 'none';
+    s.data['automatic'] = true;
+    s.data['scope'] = {'ids': candidates.take(3).map(nodeId).toList()};
+    await s.checkAuto();
+    expect(check.sizes, [1]);
+    expect(s.ranking.history.keys.single, nodeId(candidates[2]));
+    expect(s.data['selected'], isNull);
+  });
 }

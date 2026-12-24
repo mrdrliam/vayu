@@ -18,3 +18,7 @@ The Flutter runtime, Google Fonts Manrope and Vazirmatn, and Lucide are distribu
 ## Other target libraries
 
 Windows and Linux use the same release of libXray. Archive digests for every target are pinned in [the native preparation script](../tool/native.py). The Windows build also uses [Wintun 0.14.1](https://www.wintun.net/). Its original license accompanies the DLL in the Windows bundle. Native archives are downloaded during setup.
+
+## Icon subset
+
+The Lucide glyphs and code points come from [lucide_icons_flutter 3.1.17](https://pub.dev/packages/lucide_icons_flutter/versions/3.1.17). Only the regular icons used in the UI are included. Run `python3 tool/icons.py <unpacked-package> <flutter-font-subset>` to regenerate the font and Dart constants. Both notices are in this directory.

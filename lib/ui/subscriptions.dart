@@ -64,11 +64,20 @@ extension Subscriptions on _Shell {
                   txt(
                     g['updated'] == 0
                         ? t('در انتظار دریافت', 'Pending download')
-                        : t('آخرین به‌روزرسانی  •  ', 'Updated  •  ') +
-                              stamp(g['updated']),
+                        : t('آخرین بررسی موفق  •  ', 'Last checked  •  ') +
+                              stamp(g['checked'] ?? g['updated']),
                     12,
                     pale,
                   ),
+                  if ((g['failures'] ?? 0) > 0 && s.interval > 0)
+                    txt(
+                      t(
+                        'بررسی ناموفق بود. تلاش دوباره در پس‌زمینه.',
+                        'Check failed. Retrying in the background.',
+                      ),
+                      12,
+                      peach,
+                    ),
                   if ((g['skipped'] ?? 0) > 0)
                     txt(
                       t(

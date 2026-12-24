@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'engine.dart';
 import 'health.dart';
@@ -13,12 +12,27 @@ import 'platform/desktop.dart';
 part 'ui/actions.dart';
 part 'ui/design.dart';
 part 'ui/home.dart';
+part 'ui/icons.dart';
 part 'ui/importer.dart';
 part 'ui/modes.dart';
 part 'ui/power.dart';
 part 'ui/servers.dart';
 part 'ui/settings.dart';
 part 'ui/subscriptions.dart';
+
+// A scheduled Android job can run with no Activity and no visible Flutter UI.
+@pragma('vm:entry-point')
+Future<void> refreshSubscriptions() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = Vayu(host: AppHost.android);
+  try {
+    await store.init(headless: true);
+    await store.checkAuto(background: true);
+  } finally {
+    store.dispose();
+    await platform.invokeMethod<void>('finished');
+  }
+}
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -181,7 +195,9 @@ class _Shell extends State<Shell> {
           ),
         ),
       );
-    final content = page == 3
+    final content = !wide && page == 0
+        ? const SizedBox.shrink()
+        : page == 3
         ? settings()
         : page == 2
         ? subscriptions()

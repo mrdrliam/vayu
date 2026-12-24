@@ -1,12 +1,12 @@
 # Vayu
 
-[راهنمای فارسی](Guide-fa.md) · [Desktop builds](https://github.com/mrdrliam/vayu/actions/workflows/desktop.yml) · [Third-party notices](licenses/)
+[راهنمای فارسی](Guide-fa.md) · [Android APKs](https://github.com/mrdrliam/vayu/actions/workflows/android.yml) · [Desktop builds](https://github.com/mrdrliam/vayu/actions/workflows/desktop.yml) · [Third-party notices](licenses/)
 
 Vayu is a Persian-first Flutter client for Xray with English support. It imports subscriptions and individual profiles, measures HTTPS reachability through the selected outbounds, and can try alternative routes when the first connection fails.
 
 ![Vayu desktop with sample profiles](docs/desktop.png)
 
-## Platforms in 0.4
+## Platforms in 0.5
 
 | Target | Proxy | TUN | Verification |
 | --- | --- | --- | --- |
@@ -31,26 +31,36 @@ Choose TUN or Proxy on Home or in Settings before connecting. Disconnect before 
 - Proxy accepts SOCKS5 and HTTP on the same loopback port, `127.0.0.1:10808`. Point compatible applications at it. Proxy DNS in those applications where supported. Any local app can use this unauthenticated listener. The optional macOS system proxy switch sets SOCKS only for the primary IPv4 network service. It refuses existing enabled proxies. The recovery banner restores the previous settings after an unclean exit if Vayu still owns that endpoint.
 - Mac TUN is experimental. The app performs read-only IPv4 and IPv6 route lookups for documentation addresses and refuses conflicts with another tunnel. The selected relay is resolved before changing routes and its sockets are bound to the current physical uplink. A macOS administrator authorization prompt allows a short-lived helper to create a fresh utun device, pass its descriptor to the app, and add interface-bound routes after the core is ready. Xray runs as the signed-in user. The helper gets no profile, secrets or custom routing instructions. It has no persistent service or install step. It is signed, pinned by the build and staged in a temporary directory for each approved run. After setup the helper exits. The lifetime of the interface and its routes follows the open descriptor. Startup checks the selected routes again. Disconnect closes the Xray instance. A change of primary interface detected by session polling stops the tunnel.
 - Disconnect before switching networks. Local or more specific routes and DNS traffic may bypass Mac TUN. It keeps existing DNS settings. The app has no kill switch and cannot guarantee leak protection. The active outbound check tests Xray reachability, not every application's routing.
-- The APK uses the development signing key and the Mac bundle is ad hoc signed. Neither is for store distribution. No certificate, keystore or private profile is included. Assign your own production signing identities before distribution. The Android Gradle release target currently signs with the local debug key.
+- Local Android builds use a development signing key by default. The Mac bundle is ad hoc signed. Neither is for store distribution. No certificate, keystore or private profile is included. Assign your own production signing identities before distribution. The Android Gradle release target currently signs with the local debug key.
 
 
 ## Features and boundaries
 
 - Single or multiline links, plain and Base64 feeds, legacy VMess QR JSON, client outbounds in Xray JSON, QR from the system image picker, clipboard, private sharing, favorites and groups. No live camera scan. JSON is imported as individual outbounds. Custom listeners, root env, DNS rules and routing are discarded. Private-file references, certificate overrides, chained and unsupported transports may be rejected. Clash YAML, SSH, TUIC, proprietary encrypted files and nonzero legacy VMess alterId are outside this build.
 - The pinned parser handles VLESS, VMess AEAD, Shadowsocks, Trojan, Hysteria2 and SOCKS links. HTTP and WireGuard are available as client JSON. Always verify provider compatibility. Only import trusted profiles. Vayu does not promise that arbitrary Xray configurations will work.
-- Use the Subscriptions tab for an optional Authorization header. HTTPS only, same-origin redirects, 2 MiB maximum body and up to 1,500 candidates. An empty or invalid update preserves the previous feed. Valid rows in a partial update replace the old group. Usage and expiry require the provider's Subscription-Userinfo header. Refresh runs while the app is in the foreground and disconnected. Reimport or refresh before connecting.
+- Use the Subscriptions tab for an optional Authorization header. HTTPS only, same-origin redirects, 2 MiB maximum body and up to 1,500 candidates. An empty or invalid update preserves the previous feed. Valid rows in a partial update replace the old group. Usage and expiry require the provider's Subscription-Userinfo header. Manual group changes require disconnecting. Automatic checks never restart a connection.
 - Android and Apple storage use AES-GCM with Android Keystore or Keychain. Do not lose the local key. Copying a profile places secrets on the system clipboard. Metrics are sampled locally via an ephemeral loopback port. Other local processes may reach the local proxy and metrics. No analytics, cloud sync or browsing history. The encrypted store includes recent probe timings, result status, selection scope and node identifiers. The upstream server, subscription provider and DNS service can see connection data.
 - The client's UI is Flutter with Material UI, Lucide, Manrope and Vazirmatn. The landscape was made using the built-in imagegen tool. The generation text is in assets/illustration-prompt.txt.
 
+## Subscription refresh
+
+The default is five minutes while using Vayu. Choose 5, 15, 60, 360 or 1,440 minutes in Settings, or choose Manual to disable scheduling and automatic preparation. Upgrades preserve hourly, six-hour and daily choices. The old zero value becomes the new five-minute default. Set Manual again to opt out. Only remote HTTPS subscriptions are fetched.
+
+On Android a single persisted [JobScheduler job](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long)) runs when the system has a network and battery is not low. Its minimum period is 15 minutes. Power management, force-stop and manufacturer policies can delay jobs. Reopening Vayu checks for missed updates. A scheduled check reuses the active app if available. Otherwise a temporary Flutter engine runs the same code without opening a screen. No background VPN or permanent service is started for this task. Other platforms check while in use and on resume.
+
+Checks use ETag and Last-Modified when available, and skip reparsing identical bodies. Failed downloads back off, keep the old list and show their status in Subscriptions. An update that would remove the active server waits for a later check. Subscription credentials stay in the local encrypted store.
+
+After you agree to background tests, Prepare servers uses a small sample of up to three candidate routes from subscriptions, only while disconnected. If two healthy candidates are fresh, it skips the probes. User-initiated checks and connects take precedence. Disable this independently in Settings. Tests use data, may count against provider quotas and reveal the device IP to relays.
+
 ## Smart selection and route verification
 
-The public feed is added once per installation or upgrade. Existing selections are retained. The placeholder stays available for manual retry after an initial download failure. Removing the subscription is persistent. No connections or health tests run just because a feed was downloaded. The default update interval is manual. Refresh the list in Subscriptions to see changes. Use only providers you trust. Both the feed host and individual relays may learn your IP. A public server can intercept unencrypted application traffic. A verified status does not establish that the relay is trustworthy.
+The public feed is added once per installation or upgrade. Existing selections are retained. The placeholder stays available for manual retry after an initial download failure. Removing the subscription is persistent. An automatic refresh never turns on the VPN or proxy. Use only providers you trust. Both the feed host and individual relays may learn your IP. A public server can intercept unencrypted application traffic. A verified status does not establish that the relay is trustworthy.
 
 - Confirming the route test allows small HTTPS requests through candidate servers to cp.cloudflare.com and www.gstatic.com. The app verifies the TLS certificate and expects a 204 status from /generate_204. The number in the UI is the time to the response header, including the proxy connection and TLS. It measures reachability on those paths only. It cannot establish bandwidth, real location, device-wide routing or access to every service.
 - Ping all uses the visible list. Test feed uses just that subscription. The server menu can test a single profile. An isolated, temporary Xray instance routes fixed loopback inbounds to the intended outbounds. There are up to six active probes, a four-second limit per probe and twelve profiles per core batch. Tests skip explicitly local and private hosts. Domain names are checked syntactically. DNS changes and malicious upstreams are outside this protection.
 - During the sweep fresh successes sort above unknown and failed profiles. Cancel keeps completed results. The early-connect button retests eligible successful profiles without waiting for the sweep. After the first pass, up to six leaders are checked on a second origin. If they all fail that origin, the first-pass results are retained. The completion count describes the first pass. The ready list reflects the latest checks.
 - Quality uses up to six recent trials per profile. Its cost in milliseconds is median successful latency + 0.30 × successful range + 1200 × failure fraction + 110 when only one success is available. The latency tab sorts by last response time. Results display as fresh for 10 minutes. History older than 24 hours is dropped on restore or the next results save. No network identifiers are collected. A network change can affect ranking, so the app probes again before connecting.
-- Smart connect skips recognized plaintext profiles. It tries recent winners plus different hosts and transports in groups of six. The quick deadline is 3.3 seconds per group, with up to 420 ms after the first success for nearby contenders. It starts no new batch after 18 seconds or new connection attempt after 20 seconds. An in-flight check or OS consent prompt can take longer. Canceled requests carry no penalty.
+- Smart connect skips recognized plaintext profiles. It first tries one recent healthy route if available and verifies it after activation. On failure it tries recent winners plus different hosts and transports in groups of six. The quick deadline is 3.3 seconds per group, with up to 420 ms after the first success for nearby contenders. It starts no new batch after 18 seconds or new connection attempt after 20 seconds. An in-flight check or OS consent prompt can take longer. Canceled requests carry no penalty.
 - The active outbound is then checked via fixed loopback inbounds on that same core, trying Google then Cloudflare if necessary. A failed smart activation is stopped before the next, up to three activations in one search. Manual connections are also checked once test consent has been given and stay on the selected server. Check current route repeats the test. The status is time-limited, with no background surveillance or automatic handoff after initial success.
 - A successful smart search remembers the chosen subscription or favorites filter for the home button. Searches save matching IDs, not the typed text. Empty selections require a new choice. Use All with an empty search to widen the pool intentionally.
 
@@ -74,17 +84,27 @@ flutter build apk --release --target-platform android-arm64
 
 For prebuilt desktop bundles, open [Desktop builds](https://github.com/mrdrliam/vayu/actions/workflows/desktop.yml), select a successful run and download the Windows or Linux artifact while signed in to GitHub. Extract the artifact and the archive inside it. Keep the entire Windows or Linux bundle together. On Ubuntu install clang, cmake, ninja-build, pkg-config, libgtk-3-dev and libsecret-1-dev. Windows requires Visual Studio with Desktop development with C++. Android uses SDK 36, NDK 28.2.13676358 and Java 17 or later. Apple builds require Xcode. For iOS deployment open `ios/Runner.xcworkspace` to configure signing. Mac builds use the Swift host under `mac/` and a custom script.
 
+## Android builds on GitHub Actions
+
+Push to main or select Run workflow in [Android APK](https://github.com/mrdrliam/vayu/actions/workflows/android.yml). Each successful run publishes two ARM64 artifacts with individual SHA-256 files. Unzip one artifact and install its APK.
+
+- **Vayu-Android-arm64** loads native libraries directly from the APK and saves installed storage.
+- **Vayu-Android-arm64-compact** compresses those same libraries for download. Android extracts them when installed. Build it locally with `ORG_GRADLE_PROJECT_compactApk=true flutter build apk --release --target-platform android-arm64`.
+
+The two artifacts in a run share a signing key. Without a configured signing key the CI machine generates a temporary test key. Android updates require the same signer as the installed app. Keep an existing install if you have no backup. To use a persistent distribution key, configure repository Actions secrets `VAYU_KEYSTORE_BASE64`, `VAYU_STORE_PASSWORD`, `VAYU_KEY_ALIAS` and `VAYU_KEY_PASSWORD`. Local distribution builds use `VAYU_KEYSTORE` pointing to an absolute file path plus the same three password and alias environment variables. Keep signing material outside the repository.
+
 ## Code map
 
 - `lib/ui/` holds the bilingual screens and controls. `lib/platform/` handles host differences.
 - `lib/engine.dart`, `lib/health.dart` and `lib/store.dart` handle Xray, route scoring and application state respectively.
 - `apple/` shares Swift bindings and encrypted storage. Each OS owns its native lifecycle.
 - `desktop/` contains the Windows and Linux worker and common packaging rules.
+- `lib/maintenance.dart` handles background refresh, preparation and timing. Android launches scheduled work through `RefreshJob.kt`.
 - `test/` and `tool/` contain Dart tests and local native fixtures.
 
 ## Reproducing verification
 
-On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 32 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
+On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 38 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
 
 For the desktop smoke test run `python3 tool/fixture.py` after verification in a separate terminal. In this directory run `bash mac/build.sh --loopback` then `build/LoopCheck.app/Contents/MacOS/Vayu`. Close other local proxies on 10808 first. The fixture accepts only a test request to the documentation address 192.0.2.1 port 19892 and routes it to a fixed local HTTP response. Stop the fixture with Ctrl+C. These tests use no provider accounts.
 
@@ -94,7 +114,7 @@ Android 0.4.1 extends the Home artwork behind the status bar. The app keeps cont
 
 Some live checks below refer to the earlier Android and macOS builds. They do not establish results on the new hosts.
 
-- 32 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes across five platform configurations. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
+- 38 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes across five platform configurations. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
 - Android API 29 ARM64 emulator with a 9,500-byte fixed payload verified on HTTP proxy, SOCKS5, TUN and Proxy again. Verified port closure, persisted selection, install and upgrade, stored profile recovery, VPN denial and retry, repeated connection, live transfer through the VLESS TUN, app exclusion selection and disconnect.
 - macOS ARM64 app launch and visual check on 0.2.0 and rendered UI tests on 0.3.0. The isolated native Flutter integration test transferred a known 9,500-byte response through both SOCKS5 and HTTP on the local listener and a local VLESS server. It checked counters and shutdown. A separate local libXray-to-libXray test verified VMess traffic.
 - Protocol compatibility checks for REALITY with Vision, XHTTP, gRPC, WireGuard and HTTP outbounds cover core configuration acceptance. Public server tests used the available feed, with no exhaustive protocol matrix. Privileged creation and removal of a real Mac utun and live system routes, system-wide macOS proxy changes, a physical phone, store review, independent security audit and extensive network transitions remain untested.

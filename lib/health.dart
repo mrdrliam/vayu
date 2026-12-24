@@ -20,7 +20,9 @@ class Quality {
   factory Quality.restore(Json data) =>
       Quality(values: (data['v'] as List).cast<int>(), checked: data['t']);
   Json save() => {'v': samples, 't': checked};
+  double? _cost;
   void add(int ms, [int? time]) {
+    _cost = null;
     final at = time ?? now;
     if (at - checked > lifetimeMs) samples.clear();
     samples.add(ms);
@@ -32,7 +34,8 @@ class Quality {
   int? get delay => fresh ? samples.lastOrNull : null;
   bool get good => (delay ?? -1) >= 0;
   int get successes => samples.where((s) => s >= 0).length;
-  double get cost {
+  double get cost => _cost ??= _score();
+  double _score() {
     final times = samples.where((v) => v >= 0).toList()..sort();
     if (times.isEmpty) return 999999;
     final n = times.length;

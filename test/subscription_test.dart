@@ -32,9 +32,15 @@ void main() {
       final url = 'https://127.0.0.1:${server.port}';
       var mode = 0;
       final seen = <String>[];
+      final validators = <String?>[];
+      var conversions = 0;
       server.listen((req) async {
         seen.add(req.headers.value('Authorization') ?? '');
-        if (mode == 0) {
+        validators.add(req.headers.value('if-none-match'));
+        if (mode == 5) {
+          req.response.statusCode = 304;
+        } else if (mode == 0) {
+          req.response.headers.add('etag', '"fixture-v1"');
           req.response.headers.add(
             'Subscription-Userinfo',
             'upload=84; download=21; total=1000',
@@ -58,6 +64,7 @@ void main() {
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       dispatcher.setMockMethodCallHandler(platform, (call) async {
         if (call.method == 'save') return '';
+        conversions++;
         final q = jsonDecode(call.arguments)['payload']['text'] as String;
         return jsonEncode({
           'success': true,
@@ -87,8 +94,48 @@ void main() {
             );
             expect(s.groups.single['info'], contains('total=1000'));
             expect(title(s.current!), 'First');
+            s.alert = null;
+            mode = 5;
+            await s.checkAuto();
+            expect(seen.length, 1, reason: 'Too early for automatic refresh');
+            s.groups.single['updated'] = 0;
+            await Future.wait([s.checkAuto(), s.checkAuto(background: true)]);
+            expect(seen.length, 2);
+            expect(validators.last, '"fixture-v1"');
+            expect(s.groups.single['checked'], greaterThan(0));
+            expect(s.groups.single['info'], contains('total=1000'));
+            expect(conversions, 1);
+            mode = 0;
+            s.groups.single['checked'] = 0;
+            await s.checkAuto(background: true);
+            expect(
+              conversions,
+              1,
+              reason: 'Identical 200 body was already parsed',
+            );
+            mode = 1;
+            s.groups.single['checked'] = 0;
+            await s.checkAuto();
+            expect(conversions, 2);
+            expect(s.alert, isNull);
+            expect(s.working, false);
+            expect(s.active, false);
+            mode = 2;
+            s.groups.single['checked'] = 0;
+            await s.checkAuto();
+            expect(s.groups.single['failures'], 1);
+            expect(s.groups.single['retryAt'], greaterThan(now));
+            final before = seen.length;
+            await s.checkAuto();
+            expect(
+              seen.length,
+              before,
+              reason: 'Back off after malformed responses',
+            );
+            expect(s.alert, isNull);
             mode = 1;
             await s.importText(url, replace: s.groups.single);
+            expect(s.groups.single.containsKey('retryAt'), isFalse);
             expect(title(s.current!), 'Second');
             expect(s.groups.single['name'], 'Test group');
             for (mode = 2; mode <= 4; mode++) {
@@ -98,7 +145,8 @@ void main() {
               );
               expect(title(s.current!), 'Second');
             }
-            expect(seen, List.filled(5, 'Bearer fixture'));
+            expect(seen.length, 9);
+            expect(seen, everyElement('Bearer fixture'));
           },
           _LocalTrust(
             client,

@@ -33,7 +33,7 @@ extension Preferences on _Shell {
     );
     Widget drop(String prop, Map<dynamic, String> choices) =>
         DropdownButton<dynamic>(
-          value: s.data[prop],
+          value: prop == 'minutes' ? s.interval : s.data[prop],
           underline: const SizedBox(),
           items: [
             for (final k in choices.keys)
@@ -164,27 +164,66 @@ extension Preferences on _Shell {
             ),
             gap,
           ],
-          if (s.rx != null && s.active) ...[
-            const Divider(),
-            row(L.arrowDownLeft, t('کل دانلود', 'Received'), txt(bytes(s.rx))),
-            row(L.arrowUpRight, t('کل آپلود', 'Sent'), txt(bytes(s.tx))),
-          ],
+          if (s.active)
+            ValueListenableBuilder<int>(
+              valueListenable: s.counters,
+              builder: (_, __, ___) => Column(
+                children: [
+                  const Divider(),
+                  row(
+                    L.arrowDownLeft,
+                    t('کل دانلود', 'Received'),
+                    txt(bytes(s.rx)),
+                  ),
+                  row(L.arrowUpRight, t('کل آپلود', 'Sent'), txt(bytes(s.tx))),
+                ],
+              ),
+            ),
         ]),
         group(t('اشتراک', 'Subscriptions'), [
           row(
             L.refreshCw,
             t('به‌روزرسانی', 'Auto refresh'),
-            drop('auto', {
+            drop('minutes', {
               0: t('دستی', 'Manual'),
-              1: t('ساعتی', 'Hourly'),
-              6: t('۶ ساعت', '6 hours'),
-              24: t('روزانه', 'Daily'),
+              5: t('۵ دقیقه', '5 minutes'),
+              15: t('۱۵ دقیقه', '15 minutes'),
+              60: t('ساعتی', 'Hourly'),
+              360: t('۶ ساعت', '6 hours'),
+              1440: t('روزانه', 'Daily'),
             }),
           ),
           Text(
+            s.interval == 0
+                ? t('بررسی خودکار خاموش است.', 'Automatic checks are off.')
+                : s.host == AppHost.android
+                ? t(
+                    'در پس‌زمینه، اندروید زمان اجرا را تعیین می‌کند. حداقل فاصله ۱۵ دقیقه است و در باتری کم، بررسی به تعویق می‌افتد.',
+                    'Android schedules background checks at least 15 minutes apart and can defer them on low battery.',
+                  )
+                : t('هنگام استفاده از برنامه.', 'While using the app.'),
+            style: style(12, pale),
+          ),
+          row(
+            L.zap,
+            t('آماده‌سازی سرورها', 'Prepare servers'),
+            Switch(
+              value: s.prepare,
+              onChanged: s.working || s.interval == 0
+                  ? null
+                  : (enabled) async {
+                      if (!enabled) {
+                        await s.option({'ready': false});
+                      } else if (await allowChecks(preparing: true)) {
+                        if (!s.prepare) await s.option({'ready': true});
+                      }
+                    },
+            ),
+          ),
+          Text(
             t(
-              'وقتی برنامه باز و اتصال قطع است.',
-              'While the app is open and disconnected.',
+              'در حالت قطع، تا ۳ سرور اشتراک با HTTPS بررسی می‌شوند. سرورهای سالم برای اتصال هوشمند اولویت می‌گیرند.',
+              'When disconnected, check up to 3 subscription servers over HTTPS and prioritize healthy ones for Smart connect.',
             ),
             style: style(12, pale),
           ),
@@ -232,7 +271,7 @@ extension Preferences on _Shell {
               ),
             ),
           ),
-          row(L.info, 'Vayu  0.4', txt('Xray 26.12.22', 12, pale)),
+          row(L.info, 'Vayu  0.5.0', txt('Xray 26.12.22', 12, pale)),
         ]),
       ],
     );

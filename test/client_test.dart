@@ -174,12 +174,60 @@ void main() {
       'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
       'Manrope': 'assets/Manrope.ttf',
       'Vazir': 'assets/Vazir.ttf',
-      'packages/lucide_icons_flutter/Lucide':
-          'packages/lucide_icons_flutter/assets/lucide.ttf',
+      'Lucide': 'assets/Lucide.ttf',
     }.entries) {
       await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
     }
   });
+  testWidgets('Android schedules once and cancels work in manual mode', (
+    tester,
+  ) async {
+    final dispatcher =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final scheduled = <int>[];
+    final saved = {
+      'seedV2': true,
+      'auto': 1,
+      'favorites': [],
+      'groups': [
+        {
+          'id': 'feed',
+          'url': 'https://updates.example/sub',
+          'nodes': [],
+          'updated': now,
+        },
+      ],
+      'agent': 'Vayu/0.4',
+    };
+    dispatcher.setMockMethodCallHandler(platform, (call) async {
+      if (call.method == 'load') return jsonEncode(saved);
+      if (call.method == 'scheduleRefresh')
+        scheduled.add(call.arguments as int);
+      return null;
+    });
+    final state = Vayu(host: AppHost.android);
+    try {
+      await state.init();
+      await tester.pump();
+      expect(state.locked, isFalse);
+      expect(scheduled, [60]);
+      await state.option({'minutes': 5});
+      await tester.pump();
+      await state.option({'language': 'en'});
+      await state.option({'minutes': 0});
+      await tester.pump();
+      expect(scheduled, [60, 5, 0]);
+      await state.option({'minutes': 15});
+      await tester.pump();
+      await state.remove(group: state.groups.single);
+      await tester.pump();
+      expect(scheduled, [60, 5, 0, 15, 0]);
+    } finally {
+      state.dispose();
+      dispatcher.setMockMethodCallHandler(platform, null);
+    }
+  });
+
   for (final (top, bottom) in [(24.0, 48.0), (48.0, 24.0)]) {
     testWidgets(
       'Android home draws behind the bars, controls avoid $top/$bottom',
@@ -195,7 +243,12 @@ void main() {
         final state = Vayu(host: AppHost.android)..loaded = true;
         await tester.pumpWidget(Client(state));
         await tester.pumpAndSettle();
-        final sky = find.image(const AssetImage('assets/dawn.png'));
+        final sky = find.byWidgetPredicate((w) {
+          if (w is! Image) return false;
+          final p = w.image;
+          final source = p is ResizeImage ? p.imageProvider : p;
+          return source is AssetImage && source.assetName == 'assets/dawn.png';
+        });
         expect(tester.getTopLeft(sky).dy, 0);
         final logoY = tester.getTopLeft(find.text('EN')).dy;
         expect(logoY, greaterThanOrEqualTo(top));

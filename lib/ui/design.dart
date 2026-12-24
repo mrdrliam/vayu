@@ -1,6 +1,5 @@
 part of '../main.dart';
 
-typedef L = LucideIcons;
 const bg = Color(0xff0b1020),
     card = Color(0xff151d32),
     edge = Color(0xff29334c),

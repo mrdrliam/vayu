@@ -20,18 +20,28 @@ extension ServerActions on _Shell {
         ),
       ) ??
       false;
-  Future<bool> allowChecks() async {
-    if (s.data['healthConsent'] == true) return true;
+  Future<bool> allowChecks({bool preparing = false}) async {
+    if (s.data['healthConsent'] == true &&
+        !preparing &&
+        (s.data['ready'] != null || s.interval == 0))
+      return true;
+    final prepare = preparing || s.interval > 0 && s.data['ready'] == null;
     final ok = await confirm(
       t('تست از مسیر سرور', 'Route check'),
       t(
-        'برای پینگ، از مسیر سرورها درخواست کوتاه HTTPS به Cloudflare و Google ارسال می‌شود. ارائه‌دهندهٔ سرور آدرس IP تو را می‌بیند. اتصال هوشمند ممکن است تا سه سرور را امتحان کند. در حالت Proxy فقط برنامه‌های تنظیم‌شده از این مسیر استفاده می‌کنند.',
-        'Tests send small HTTPS requests to Cloudflare and Google through the servers. Relays see your IP address. Smart connect may try up to three routes. In Proxy mode only configured apps use this route.',
-      ),
+            'برای پینگ، از مسیر سرورها درخواست کوتاه HTTPS به Cloudflare و Google ارسال می‌شود. ارائه‌دهندهٔ سرور آدرس IP تو را می‌بیند. اتصال هوشمند ممکن است تا سه سرور را امتحان کند. در حالت Proxy فقط برنامه‌های تنظیم‌شده از این مسیر استفاده می‌کنند.',
+            'Tests send small HTTPS requests to Cloudflare and Google through the servers. Relays see your IP address. Smart connect may try up to three routes. In Proxy mode only configured apps use this route.',
+          ) +
+          (prepare
+              ? t(
+                  '\n\nبرای آماده‌سازی، بررسی خودکار تا سه سرور در هر نوبت، از جمله در پس‌زمینهٔ اندروید، فعال می‌شود. از تنظیمات می‌توانی آن را خاموش کنی.',
+                  '\n\nThis also enables automatic checks of up to three servers per cycle, including in the background on Android. You can turn them off in Settings.',
+                )
+              : ''),
       t('ادامه', 'Continue'),
     );
     if (!ok || !mounted) return false;
-    await s.option({'healthConsent': true});
+    await s.option({'healthConsent': true, if (prepare) 'ready': true});
     return mounted && s.data['healthConsent'] == true;
   }
 

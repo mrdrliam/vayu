@@ -8,6 +8,8 @@ import 'engine.dart';
 import 'health.dart';
 import 'platform/host.dart';
 
+part 'maintenance.dart';
+
 String bytes(num? value) {
   if (value == null) return '—';
   var x = value.toDouble();
@@ -27,7 +29,7 @@ class Vayu extends ChangeNotifier {
     'favorites': [],
     'language': 'fa',
     'dns': '1.1.1.1',
-    'auto': 0,
+    'minutes': 5,
     'agent': 'Vayu/0.4',
     'system': false,
   };
@@ -41,8 +43,27 @@ class Vayu extends ChangeNotifier {
       disposed = false;
   int completed = 0, all = 0;
   int? down, up, rx, tx;
-  int last = 0;
-  Timer? timer;
+  Timer? _statsTimer, _feedTimer, _ageTimer;
+  AppLifecycleListener? _lifecycle;
+  bool _visible = true;
+  bool _headless = false;
+  Future<void>? _maintenance;
+  HealthCheck? _backgroundCheck;
+  Future<void>? _probing;
+  HttpClient? _downloading;
+  int _generation = 0;
+  bool _scheduling = false;
+  int? _scheduled;
+  int get interval {
+    final minutes = data['minutes'];
+    if (minutes is int) return minutes;
+    final old = data['auto'];
+    return old is int && old > 0 ? old * 60 : 5;
+  }
+
+  bool get prepare =>
+      interval > 0 && data['healthConsent'] == true && data['ready'] == true;
+
   final AppHost host;
   bool get mobile => host.mobile;
   Vayu({AppHost? host}) : host = host ?? AppHost.detect();
@@ -104,7 +125,19 @@ class Vayu extends ChangeNotifier {
         if (nodes.isEmpty) 'automatic': true,
         if (nodes.isEmpty) 'scope': {'group': group['id']},
       });
-      await importText(feedUrl, replace: group, silent: true);
+      // A failed first fetch already has a retry button. Do not fetch
+      // twice during startup or interrupt the user with a background error.
+      try {
+        await importText(feedUrl, replace: group, silent: true);
+      } catch (_) {
+        if (groups.any((g) => identical(g, group))) {
+          await _install(group, {
+            ...group,
+            'failures': 1,
+            'retryAt': now + 5 * 60000,
+          });
+        }
+      }
     });
   }
 
@@ -252,7 +285,9 @@ class Vayu extends ChangeNotifier {
   }
 
   void update() {
-    if (!disposed) notifyListeners();
+    if (disposed || _headless) return;
+    if (_lifecycle != null) _timers();
+    notifyListeners();
   }
 
   void message(String text) {
@@ -260,7 +295,8 @@ class Vayu extends ChangeNotifier {
     update();
   }
 
-  Future<void> init() async {
+  Future<void> init({bool headless = false}) async {
+    _headless = headless;
     try {
       final raw = await platform.invokeMethod<String>('load');
       if (raw != null && raw.isNotEmpty) data = jsonDecode(raw);
@@ -272,15 +308,29 @@ class Vayu extends ChangeNotifier {
       if (host.systemProxy)
         stale = await platform.invokeMethod<bool>('stale') ?? false;
       ranking.restore(data['quality'] ?? {});
-      timer = Timer.periodic(const Duration(seconds: 1), (_) => tick());
+      if (!headless) {
+        _visible =
+            WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused;
+        _lifecycle ??= AppLifecycleListener(onStateChange: _onState);
+        if (host == AppHost.android) {
+          platform.setMethodCallHandler((call) async {
+            if (call.method == 'refreshDue') {
+              await checkAuto(background: true);
+            } else if (call.method == 'cancelRefresh') {
+              await cancelMaintenance();
+            }
+          });
+        }
+      }
     } catch (_) {
       locked = true;
     }
     loaded = true;
     update();
-    if (!locked) {
+    if (!locked && !headless) {
       await ensureDefault();
-      unawaited(checkAuto());
+      unawaited(_schedule());
+      if (_visible) unawaited(checkAuto());
     }
   }
 
@@ -295,13 +345,26 @@ class Vayu extends ChangeNotifier {
       if (identical(data, changed)) data = before;
       throw Problem('vault');
     }
+    if (delta.containsKey('groups') || delta.containsKey('minutes')) {
+      _feedTimer?.cancel();
+      _feedTimer = null;
+      if (_lifecycle != null) unawaited(_schedule());
+    }
     update();
   }
 
   Future<void> option(Json delta) async {
     if (working) return;
     try {
+      if (delta.keys.any(const {'agent', 'minutes', 'ready'}.contains)) {
+        await cancelMaintenance();
+      }
       await commit(delta);
+      if (_visible &&
+          !delta.containsKey('healthConsent') &&
+          (delta.containsKey('minutes') || delta.containsKey('ready'))) {
+        unawaited(checkAuto());
+      }
     } catch (e) {
       message(err(e));
     }
@@ -315,6 +378,7 @@ class Vayu extends ChangeNotifier {
     all = 0;
     update();
     try {
+      if (_maintenance != null) await cancelMaintenance();
       await task();
     } catch (e) {
       message(err(e));
@@ -336,6 +400,7 @@ class Vayu extends ChangeNotifier {
     final sub = text.startsWith('https://');
     final url = sub ? text : '';
     var info = '';
+    FeedResponse? downloaded;
     if (sub) {
       final match = groups.where((g) => g['url'] == url).firstOrNull;
       if (replace != null && match != null && replace['id'] != match['id'])
@@ -343,13 +408,13 @@ class Vayu extends ChangeNotifier {
       replace ??= match;
       if (authorization != null && authorization.contains(RegExp(r'[\r\n]')))
         throw Problem('format');
-      final body = await fetchSubscription(
+      final body = downloaded = await fetchSubscription(
         url,
         data['agent'],
         authorization ?? replace?['authorization'] ?? '',
       );
-      info = body.info;
-      text = body.text;
+      info = body.info ?? '';
+      text = body.text!;
     }
     final parsed = await parseNodes(text);
     final existing = nodes.map(nodeId).toSet();
@@ -369,6 +434,11 @@ class Vayu extends ChangeNotifier {
         'authorization': authorization ?? replace?['authorization'] ?? '',
       'updated': now,
       'info': info,
+      if (downloaded != null) ...{
+        'etag': downloaded.etag,
+        'modified': downloaded.modified,
+        'digest': hash(text),
+      },
       'skipped': parsed.rejected,
       'nodes': saved,
     };
@@ -405,31 +475,6 @@ class Vayu extends ChangeNotifier {
         );
       message(msg);
     }
-  }
-
-  Future<void> checkAuto() async {
-    if (working ||
-        active ||
-        locked ||
-        data['auto'] == 0 ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)
-      return;
-    final due = groups
-        .where(
-          (g) => g['url'] != '' && now - g['updated'] > data['auto'] * 3600000,
-        )
-        .toList();
-    if (due.isEmpty || now - last < 600000) return;
-    last = now;
-    await action('refresh', () async {
-      for (final g in due) {
-        try {
-          await importText(g['url'], replace: g, silent: true);
-        } catch (e) {
-          message(err(e));
-        }
-      }
-    });
   }
 
   Future<void> remove({Json? node, Json? group}) async {
@@ -561,7 +606,44 @@ class Vayu extends ChangeNotifier {
     Json selection,
   ) async {
     var attempts = 0;
-    for (int i = 0; i < order.length && !cancel && attempts < 3; i += 6) {
+    bool mayTry() =>
+        !cancel && attempts < 3 && clock.elapsedMilliseconds < 20000;
+
+    Future<bool> activate(Json n) async {
+      attempts++;
+      await commit({'selected': nodeId(n)});
+      if (cancel) return false;
+      try {
+        await connect(checked: true, smart: true);
+      } on Problem catch (e) {
+        if (e.key != 'core' || active) rethrow;
+        ranking.record(n, -1);
+        return false;
+      }
+      if (!verified) {
+        if (active) await stop();
+        return false;
+      }
+      await commit({
+        'winner': nodeId(n),
+        'automatic': true,
+        'scope': selection,
+      });
+      return true;
+    }
+
+    // Try one recent success without another six-way race. Always verify
+    // the live route. On failure race the remaining candidates normally.
+    final ready = order.where((n) => ranking.of(n)?.good == true).firstOrNull;
+    if (ready != null && mayTry()) {
+      order.remove(ready);
+      completed++;
+      if (await activate(ready)) {
+        passed++;
+        return;
+      }
+    }
+    for (int i = 0; i < order.length && mayTry(); i += 6) {
       if (clock.elapsedMilliseconds >= 18000) break;
       final best = <Json>[];
       await check.batch(
@@ -573,31 +655,10 @@ class Vayu extends ChangeNotifier {
           if (ms >= 0) best.add(node);
         },
       );
-      if (cancel) return;
       best.sort((a, b) => ranking.compare(a, b));
       for (final n in best) {
-        if (cancel || attempts >= 3 || clock.elapsedMilliseconds >= 20000)
-          break;
-        attempts++;
-        await commit({'selected': nodeId(n)});
-        if (cancel) return;
-        try {
-          await connect(checked: true, smart: true);
-        } on Problem catch (e) {
-          if (e.key != 'core' || active) rethrow;
-          ranking.record(n, -1);
-          continue;
-        }
-        if (verified) {
-          await commit({
-            'winner': nodeId(n),
-            'automatic': true,
-            'scope': selection,
-          });
-          return;
-        }
-        if (active) await stop();
-        if (cancel) return;
+        if (!mayTry()) break;
+        if (await activate(n)) return;
       }
     }
     if (!cancel)
@@ -652,6 +713,7 @@ class Vayu extends ChangeNotifier {
     rx = tx = 0;
     down = up = null;
     lastCheck = now;
+    _idleSamples = 0;
     update();
     if (cancel && smart) {
       await stop();
@@ -706,27 +768,21 @@ class Vayu extends ChangeNotifier {
     session = null;
     down = up = null;
     update();
+    if (data['seedV2'] != true && _lifecycle != null) {
+      Timer.run(ensureDefault);
+    }
   }
 
+  // Only the clock and live numbers repaint on an otherwise idle dashboard.
+  final seconds = ValueNotifier<int>(0);
+  final counters = ValueNotifier<int>(0);
+  int _idleSamples = 0;
   int lastCheck = 0;
-  int _lastAgeUpdate = 0;
   Future<void> tick() async {
-    if (fetching || !active) {
-      if (!active && !working) {
-        if (ranking.history.isNotEmpty && now - _lastAgeUpdate >= 15000) {
-          _lastAgeUpdate = now;
-          update();
-        }
-        if (data['seedV2'] != true) {
-          unawaited(ensureDefault());
-        } else {
-          unawaited(checkAuto());
-        }
-      }
-      return;
-    }
+    if (fetching || !active || !_visible) return;
     fetching = true;
     final token = session;
+    final previous = (rx, tx, up, down);
     try {
       if ((mobile || tun || host.worker) &&
           await platform.invokeMethod<String>('session') == null) {
@@ -737,10 +793,13 @@ class Vayu extends ChangeNotifier {
         }
         return;
       }
+      if (token != session || !_visible) return;
+      if (_idleSamples >= 4 && now - lastCheck < 3800) return;
       final v = await totals(
         token!['port'],
       ).timeout(const Duration(seconds: 3));
       if (token != session) return;
+      _idleSamples = rx == v[0] && tx == v[1] ? _idleSamples + 1 : 0;
       final dt = max(1, now - lastCheck);
       down = rx == null
           ? null
@@ -755,7 +814,19 @@ class Vayu extends ChangeNotifier {
       down = up = null;
     } finally {
       fetching = false;
-      update();
+      if (!disposed && _visible) {
+        if (token != session) {
+          update();
+        } else {
+          seconds.value++;
+          if (previous != (rx, tx, up, down)) counters.value++;
+          final checked = token?['checked'] as int? ?? 0;
+          if (checked > 0 && !verified) {
+            token!['checked'] = 0;
+            update();
+          }
+        }
+      }
     }
   }
 
@@ -764,7 +835,16 @@ class Vayu extends ChangeNotifier {
     disposed = true;
     cancel = true;
     _checks?.cancel();
-    timer?.cancel();
+    _statsTimer?.cancel();
+    _feedTimer?.cancel();
+    _ageTimer?.cancel();
+    seconds.dispose();
+    counters.dispose();
+    _lifecycle?.dispose();
+    if (host == AppHost.android && _lifecycle != null) {
+      platform.setMethodCallHandler(null);
+    }
+    unawaited(cancelMaintenance());
     super.dispose();
   }
 }
