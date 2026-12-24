@@ -2,6 +2,11 @@ name: Desktop builds
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/android.yml'
+      - 'android/**'
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
