@@ -180,6 +180,53 @@ void main() {
       await (FontLoader(font.key)..addFont(rootBundle.load(font.value))).load();
     }
   });
+  for (final (top, bottom) in [(24.0, 48.0), (48.0, 24.0)]) {
+    testWidgets(
+      'Android home draws behind the bars, controls avoid $top/$bottom',
+      (tester) async {
+        const size = Size(384, 854);
+        final padding = FakeViewPadding(top: top, bottom: bottom);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size
+          ..viewPadding = padding
+          ..padding = padding;
+        addTearDown(tester.view.reset);
+        final state = Vayu(host: AppHost.android)..loaded = true;
+        await tester.pumpWidget(Client(state));
+        await tester.pumpAndSettle();
+        final sky = find.image(const AssetImage('assets/dawn.png'));
+        expect(tester.getTopLeft(sky).dy, 0);
+        final logoY = tester.getTopLeft(find.text('EN')).dy;
+        expect(logoY, greaterThanOrEqualTo(top));
+        expect(
+          tester.getBottomLeft(find.text('خانه')).dy,
+          lessThan(size.height - bottom),
+        );
+        final bars = SystemChrome.latestStyle!;
+        expect(bars.statusBarColor, Colors.transparent);
+        expect(bars.statusBarIconBrightness, Brightness.light);
+        expect(bars.systemNavigationBarColor, Colors.transparent);
+        expect(bars.systemNavigationBarIconBrightness, Brightness.light);
+        expect(bars.systemNavigationBarContrastEnforced, isFalse);
+
+        state.busy = 'smart';
+        state.update();
+        await tester.pump();
+        expect(tester.getTopLeft(find.byType(LinearProgressIndicator)).dy, top);
+        expect(tester.getTopLeft(find.text('EN')).dy, logoY);
+        expect(tester.getTopLeft(sky).dy, 0);
+        state.busy = null;
+        state.update();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('تنظیمات'));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.text('EN')).dy, logoY);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final (host, size) in [
     for (final host in [AppHost.android, AppHost.ios]) ...[
       (host, const Size(390, 844)),

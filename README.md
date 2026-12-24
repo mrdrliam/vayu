@@ -6,7 +6,7 @@ Vayu is a Persian-first Flutter client for Xray with English support. It imports
 
 ![Vayu desktop with sample profiles](docs/desktop.png)
 
-## Platforms in 0.4.0
+## Platforms in 0.4
 
 | Target | Proxy | TUN | Verification |
 | --- | --- | --- | --- |
@@ -84,15 +84,17 @@ For prebuilt desktop bundles, open [Desktop builds](https://github.com/mrdrliam/
 
 ## Reproducing verification
 
-On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 30 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
+On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 32 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
 
 For the desktop smoke test run `python3 tool/fixture.py` after verification in a separate terminal. In this directory run `bash mac/build.sh --loopback` then `build/LoopCheck.app/Contents/MacOS/Vayu`. Close other local proxies on 10808 first. The fixture accepts only a test request to the documentation address 192.0.2.1 port 19892 and routes it to a fixed local HTTP response. Stop the fixture with Ctrl+C. These tests use no provider accounts.
 
 ## Verification history
 
+Android 0.4.1 extends the Home artwork behind the status bar. The app keeps controls clear of the camera cutout and navigation buttons. Both three-button and gesture navigation were checked on an Android 10 emulator.
+
 Some live checks below refer to the earlier Android and macOS builds. They do not establish results on the new hosts.
 
-- 30 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes across five platform configurations. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
+- 32 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes across five platform configurations. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
 - Android API 29 ARM64 emulator with a 9,500-byte fixed payload verified on HTTP proxy, SOCKS5, TUN and Proxy again. Verified port closure, persisted selection, install and upgrade, stored profile recovery, VPN denial and retry, repeated connection, live transfer through the VLESS TUN, app exclusion selection and disconnect.
 - macOS ARM64 app launch and visual check on 0.2.0 and rendered UI tests on 0.3.0. The isolated native Flutter integration test transferred a known 9,500-byte response through both SOCKS5 and HTTP on the local listener and a local VLESS server. It checked counters and shutdown. A separate local libXray-to-libXray test verified VMess traffic.
 - Protocol compatibility checks for REALITY with Vision, XHTTP, gRPC, WireGuard and HTTP outbounds cover core configuration acceptance. Public server tests used the available feed, with no exhaustive protocol matrix. Privileged creation and removal of a real Mac utun and live system routes, system-wide macOS proxy changes, a physical phone, store review, independent security audit and extensive network transitions remain untested.

@@ -23,9 +23,24 @@ part 'ui/subscriptions.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final host = AppHost.detect();
+  if (host == AppHost.android) {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  }
   if (host.worker) platform = DesktopChannel();
   runApp(Client(Vayu(host: host)..init()));
 }
+
+// Android draws the system glyphs over our dark surfaces, including with
+// three-button navigation. Keep this above the navigator and its dialogs.
+const androidBars = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemNavigationBarContrastEnforced: false,
+);
 
 class Client extends StatelessWidget {
   final Vayu state;
@@ -71,6 +86,12 @@ class Client extends StatelessWidget {
           ),
         ),
       ),
+      builder: state.host == AppHost.android
+          ? (_, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value: androidBars,
+              child: child!,
+            )
+          : null,
       home: Shell(state),
     ),
   );
@@ -91,6 +112,7 @@ class _Shell extends State<Shell> {
   int page = 0, filter = 0;
   String query = '', source = '';
   bool wide = false;
+  bool get edgeHome => s.host == AppHost.android && !wide && page == 0;
   @override
   void dispose() {
     search.dispose();
@@ -164,6 +186,14 @@ class _Shell extends State<Shell> {
         : page == 2
         ? subscriptions()
         : servers();
+    final progress = const {'seed', 'refresh', 'test', 'smart'}.contains(s.busy)
+        ? LinearProgressIndicator(
+            minHeight: 2,
+            value: s.all == 0 || s.busy == 'smart' || s.rechecking
+                ? null
+                : s.completed / s.all,
+          )
+        : null;
     return PopScope(
       canPop: page == 0,
       onPopInvokedWithResult: (did, _) {
@@ -172,6 +202,7 @@ class _Shell extends State<Shell> {
       child: Scaffold(
         resizeToAvoidBottomInset: true,
         body: SafeArea(
+          top: !edgeHome,
           child: Column(
             children: [
               if (s.host == AppHost.macOS)
@@ -200,16 +231,7 @@ class _Shell extends State<Shell> {
                   ),
                 ),
               if (wide || page != 0) header(),
-              if (s.busy == 'seed' ||
-                  s.busy == 'refresh' ||
-                  s.busy == 'test' ||
-                  s.busy == 'smart')
-                LinearProgressIndicator(
-                  minHeight: 2,
-                  value: s.all == 0 || s.busy == 'smart' || s.rechecking
-                      ? null
-                      : s.completed / s.all,
-                ),
+              if (!edgeHome && progress != null) progress,
               Expanded(
                 child: wide
                     ? Padding(
@@ -242,7 +264,7 @@ class _Shell extends State<Shell> {
                         ),
                       )
                     : page == 0
-                    ? home()
+                    ? home(progress: edgeHome ? progress : null)
                     : Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 18),
                         child: content,

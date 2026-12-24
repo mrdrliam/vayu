@@ -1,9 +1,10 @@
 part of '../main.dart';
 
 extension Dashboard on _Shell {
-  Widget home() => LayoutBuilder(
-    builder: (_, c) {
-      final h = math.max(c.maxHeight, wide ? 464.0 : 490.0);
+  Widget home({Widget? progress}) => LayoutBuilder(
+    builder: (context, c) {
+      final topInset = edgeHome ? MediaQuery.paddingOf(context).top : 0.0;
+      final h = math.max(c.maxHeight - topInset, wide ? 464.0 : 490.0);
       final footer = h < 570 ? 207.0 : (h < 690 ? 230.0 : 258.0);
       final hero = h - footer;
       final selected = s.current;
@@ -53,40 +54,56 @@ extension Dashboard on _Shell {
       final disk = (hero * .375).clamp(102.0, 170.0);
       final top = wide ? hero * .095 : (hero < 375 ? 59.0 : 70.0);
       final color = wide ? const Color(0xff10182d) : bg;
-      return SingleChildScrollView(
+      // Only the landscape extends under the status bar. The scrollable
+      // controls have their own viewport below the camera and system icons.
+      final sceneHeight = h + topInset;
+      final backdrop = <Widget>[
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: topInset + hero + 65,
+          child: Image.asset(
+            'assets/dawn.png',
+            fit: BoxFit.fill,
+            excludeFromSemantics: true,
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: sceneHeight,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0x66040d24),
+                  const Color(0x22080f24),
+                  Colors.transparent,
+                  color,
+                  color,
+                ],
+                stops: [
+                  0,
+                  .28,
+                  (topInset + hero - 34) / sceneHeight,
+                  (topInset + hero + 65) / sceneHeight,
+                  1,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ];
+      final controls = SingleChildScrollView(
         child: SizedBox(
           height: h,
           child: Stack(
             children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: hero + 65,
-                child: Image.asset(
-                  'assets/dawn.png',
-                  fit: BoxFit.fill,
-                  excludeFromSemantics: true,
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0x66040d24),
-                        const Color(0x22080f24),
-                        Colors.transparent,
-                        color,
-                        color,
-                      ],
-                      stops: [0, .28, (hero - 34) / h, (hero + 65) / h, 1],
-                    ),
-                  ),
-                ),
-              ),
+              if (!edgeHome) ...backdrop,
               if (!wide) header(),
               Positioned(
                 top: top,
@@ -299,8 +316,18 @@ extension Dashboard on _Shell {
           ),
         ),
       );
+      if (!edgeHome) return controls;
+      return Stack(
+        children: [
+          ...backdrop,
+          Positioned.fill(top: topInset, child: controls),
+          if (progress != null)
+            Positioned(top: topInset, left: 0, right: 0, child: progress),
+        ],
+      );
     },
   );
+
   Widget stat(IconData icon, String label, int? speed, Color color) => Expanded(
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
