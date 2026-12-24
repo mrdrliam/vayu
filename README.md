@@ -110,6 +110,8 @@ For the desktop smoke test run `python3 tool/fixture.py` after verification in a
 
 ## Verification history
 
+macOS 0.5.1 passed the read-only TUN preflight on an IPv4-only network where 0.5.0 failed before administrator approval. Regression tests cover either missing IP family, a missing uplink, malformed route output and conflicting tunnels. After setup Vayu still requires both IP families to route through its new interface. The tests did not modify system routes.
+
 Android 0.4.1 extends the Home artwork behind the status bar. The app keeps controls clear of the camera cutout and navigation buttons. Both three-button and gesture navigation were checked on an Android 10 emulator.
 
 Some live checks below refer to the earlier Android and macOS builds. They do not establish results on the new hosts.

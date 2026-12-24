@@ -4,7 +4,48 @@ import Foundation
 // against the current machine and exercise the pinned endpoint builder.
 let helperDigest = ""
 @main struct LocalTunnelChecks {
+  static func checkRouteLookups() throws {
+    let missing = "route: writing to routing socket: not in table\n"
+    let physical = "   route to: 192.0.2.42\n  interface: en1\n      flags: <UP>\n"
+    func check(_ v4: String, _ v6: String, uplink: String? = "en1") throws {
+      let paths = try [v4, v6].compactMap { try MacTunnel.routeInterface(output: $0, status: 0) }
+      try MacTunnel.validateUplink(paths: paths, uplink: uplink)
+    }
+
+    try check(physical, missing)
+    try check(missing, physical)
+    try check(physical, physical)
+    do {
+      try check(missing, missing)
+      preconditionFailure("Accepted a network with no usable route")
+    } catch TunError.setup {}
+    do {
+      try check(physical, missing, uplink: nil)
+      preconditionFailure("Accepted a missing uplink")
+    } catch TunError.setup {}
+    for tunnel in ["utun8", "tun0", "ipsec1"] {
+      let route = "  interface: " + tunnel + "\n"
+      for (v4, v6) in [(missing, route), (route, missing), (physical, route)] {
+        do {
+          try check(v4, v6)
+          preconditionFailure("Accepted a competing tunnel")
+        } catch TunError.conflict {}
+      }
+    }
+    for (text, status) in [
+      ("", 0), ("route: permission denied", 0), ("interface:  ", 0),
+      (physical + "interface: utun3", 0), (physical, 1),
+    ] {
+      do {
+        _ = try MacTunnel.routeInterface(output: text, status: Int32(status))
+        preconditionFailure("Accepted an invalid route result")
+      } catch TunError.setup {}
+    }
+    print("PASS single-stack, dual-stack, missing routes, conflicts and invalid route results")
+  }
+
   static func main() throws {
+    try checkRouteLookups()
     let current = try MacTunnel.routeInterfaces()
     let conflict = current.contains {
       $0.hasPrefix("utun") || $0.hasPrefix("tun") || $0.hasPrefix("ipsec")

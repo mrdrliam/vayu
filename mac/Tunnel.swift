@@ -19,6 +19,21 @@ final class MacTunnel {
   private var network: String?
   private var device: String?
 
+  // On macOS, route(8) can report ESRCH on stderr and still exit successfully.
+  // Only this diagnostic means the address family has no route. Unknown output
+  // must not hide a competing tunnel or be mistaken for an offline family.
+  static func routeInterface(output: String, status: Int32) throws -> String? {
+    let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+    if text == "route: writing to routing socket: not in table" { return nil }
+    guard status == 0 else { throw TunError.setup }
+    let fields = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+      .filter { $0.hasPrefix("interface:") }
+    guard fields.count == 1 else { throw TunError.setup }
+    let name = String(fields[0].dropFirst("interface:".count)).trimmingCharacters(in: .whitespaces)
+    guard !name.isEmpty, !name.contains(where: { $0.isWhitespace }) else { throw TunError.setup }
+    return name
+  }
+
   // A numeric route lookup asks the kernel for an interface. No packet is
   // transmitted, and no DNS request or routing change is made here.
   static func routeInterfaces() throws -> [String] {
@@ -30,29 +45,29 @@ final class MacTunnel {
       query.environment = ["LC_ALL": "C"]
       let output = Pipe()
       query.standardOutput = output
-      query.standardError = FileHandle.nullDevice
+      query.standardError = output
       do { try query.run() } catch { throw TunError.setup }
       let lines = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
       query.waitUntilExit()
-      if query.terminationStatus != 0 { continue }
-      guard
-        let field = lines.split(separator: "\n").map({ $0.trimmingCharacters(in: .whitespaces) })
-          .first(where: { $0.hasPrefix("interface:") })
-      else { throw TunError.setup }
-      result.append(
-        String(field.dropFirst("interface:".count)).trimmingCharacters(in: .whitespaces))
+      guard query.terminationReason == .exit else { throw TunError.setup }
+      if let name = try routeInterface(output: lines, status: query.terminationStatus) {
+        result.append(name)
+      }
     }
     return result
   }
 
   static func preflight() throws {
-    let paths = try routeInterfaces()
+    try validateUplink(paths: routeInterfaces(), uplink: uplink())
+  }
+
+  static func validateUplink(paths: [String], uplink: String?) throws {
     if paths.contains(where: {
       $0.hasPrefix("utun") || $0.hasPrefix("tun") || $0.hasPrefix("ipsec")
     }) {
       throw TunError.conflict
     }
-    guard !paths.isEmpty, uplink() != nil else { throw TunError.setup }
+    guard !paths.isEmpty, uplink != nil else { throw TunError.setup }
   }
 
   static func uplink() -> String? {
@@ -219,6 +234,7 @@ final class MacTunnel {
       throw TunError.setup
     }
     let tunnelName = String(cString: name)
+    // The helper installs both families even on an IPv4-only uplink.
     guard let interfaces = try? Self.routeInterfaces(), interfaces.count == 2,
       interfaces.allSatisfy({ $0 == tunnelName })
     else {

@@ -271,7 +271,7 @@ extension Preferences on _Shell {
               ),
             ),
           ),
-          row(L.info, 'Vayu  0.5.0', txt('Xray 26.12.22', 12, pale)),
+          row(L.info, 'Vayu  0.5.1', txt('Xray 26.12.22', 12, pale)),
         ]),
       ],
     );
