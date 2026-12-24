@@ -8,6 +8,7 @@ import org.json.JSONObject
 
 // This service deliberately has no VpnService binding, routing or VPN consent.
 class LocalProxy : Service() {
+    private val rate by lazy { LiveRate(this, 41) }
     companion object {
         @Volatile var active: LocalProxy? = null
     }
@@ -85,6 +86,7 @@ class LocalProxy : Service() {
                 val response = LibXray.invoke(command.toString())
                 if (JSONObject(response).getBoolean("success")) {
                     Tunnel.session = req.getJSONObject("session").toString()
+                    rate.start()
                 } else shutdown()
                 reply?.invoke(response)
             } catch (_: Exception) {
@@ -98,6 +100,7 @@ class LocalProxy : Service() {
     fun shutdown() {
         if (active === this) {
             Tunnel.session = null
+            rate.stop()
             runCatching { LibXray.invoke("""{"apiVersion":3,"method":"stopXray","payload":{}}""") }
             active = null
         }

@@ -6,9 +6,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'engine.dart';
 import 'health.dart';
+import 'releases.dart';
 import 'platform/host.dart';
 
 part 'maintenance.dart';
+part 'integration.dart';
+part 'updates.dart';
 
 String bytes(num? value) {
   if (value == null) return '—';
@@ -34,6 +37,17 @@ class Vayu extends ChangeNotifier {
     'system': false,
   };
   Json? session;
+  Future<void> Function()? toggle;
+  bool loginEnabled = false, _speedDirty = false, _recovering = false;
+  Timer? _networkDebounce, _updateTimer;
+  Json? _sleepingSession;
+  bool _resumeNetwork = false;
+  late final releases = ReleaseClient(host);
+  Release? release;
+  File? package;
+  int? progress;
+  bool checking = false;
+  int _nextUpdate = 0;
   String? busy;
   bool loaded = false,
       locked = false,
@@ -312,14 +326,22 @@ class Vayu extends ChangeNotifier {
       );
       if (host.systemProxy)
         stale = await platform.invokeMethod<bool>('stale') ?? false;
+      await refreshNetwork();
       ranking.restore(data['quality'] ?? {});
       if (!headless) {
         _visible =
             WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused;
         _lifecycle ??= AppLifecycleListener(onStateChange: _onState);
-        if (host == AppHost.android) {
+        if (host == AppHost.macOS || mobile) {
           platform.setMethodCallHandler((call) async {
-            if (call.method == 'refreshDue') {
+            if (call.method == 'quick') {
+              await takeShortcut();
+            } else if (call.method == 'sleep') {
+              _sleepingSession = session;
+            } else if (call.method == 'wake' ||
+                call.method == 'networkChanged') {
+              await networkChanged(call.method == 'wake');
+            } else if (call.method == 'refreshDue') {
               await checkAuto(background: true);
             } else if (call.method == 'cancelRefresh') {
               await cancelMaintenance();
@@ -333,7 +355,20 @@ class Vayu extends ChangeNotifier {
     loaded = true;
     update();
     if (!locked && !headless) {
+      if (host == AppHost.macOS) await login();
       await ensureDefault();
+      if (mobile) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => takeShortcut());
+        WidgetsBinding.instance.scheduleFrame();
+      }
+      menuStatus();
+      if (host != AppHost.ios && !disposed) {
+        _updateTimer = Timer.periodic(
+          const Duration(hours: 1),
+          (_) => checkVersion(),
+        );
+        unawaited(checkVersion());
+      }
       unawaited(_schedule());
       if (_visible) unawaited(checkAuto());
     }
@@ -537,7 +572,8 @@ class Vayu extends ChangeNotifier {
       message(t('سرور عمومی سازگار پیدا نشد.', 'No eligible public servers.'));
       return;
     }
-    final order = ranking.plan(pool, data['winner']);
+    if (_lifecycle != null) await refreshNetwork();
+    final order = ranking.plan(pool, ranking.winner(data));
     final sweep = Completer<void>();
     _sweep = sweep;
     final check = _checks = newCheck();
@@ -610,6 +646,7 @@ class Vayu extends ChangeNotifier {
     Stopwatch clock,
     Json selection,
   ) async {
+    final eligible = List<Json>.of(order);
     var attempts = 0;
     bool mayTry() =>
         !cancel && attempts < 3 && clock.elapsedMilliseconds < 20000;
@@ -619,7 +656,8 @@ class Vayu extends ChangeNotifier {
       await commit({'selected': nodeId(n)});
       if (cancel) return false;
       try {
-        await connect(checked: true, smart: true);
+        final backups = failover ? ranking.alternatives(n, eligible) : <Json>[];
+        await connect(checked: true, smart: true, backups: backups);
       } on Problem catch (e) {
         if (e.key != 'core' || active) rethrow;
         ranking.record(n, -1);
@@ -630,7 +668,8 @@ class Vayu extends ChangeNotifier {
         return false;
       }
       await commit({
-        'winner': nodeId(n),
+        (ranking.network == 'default' ? 'winner' : 'winner.' + ranking.network):
+            nodeId(n),
         'automatic': true,
         'scope': selection,
       });
@@ -641,11 +680,29 @@ class Vayu extends ChangeNotifier {
     // the live route. On failure race the remaining candidates normally.
     final ready = order.where((n) => ranking.of(n)?.good == true).firstOrNull;
     if (ready != null && mayTry()) {
+      if (failover && ranking.alternatives(ready, eligible).isEmpty) {
+        final picks = eligible
+            .where((o) => ranking.of(o)?.fresh != true)
+            .take(3)
+            .toList();
+        if (picks.isNotEmpty) {
+          await check.batch(picks, quick: true, result: report);
+          order.removeWhere(picks.contains);
+          if (!mayTry()) return;
+        }
+      }
       order.remove(ready);
       completed++;
       if (await activate(ready)) {
         passed++;
         return;
+      }
+      if (failover) {
+        for (final n in ranking.alternatives(ready, eligible)) {
+          if (!mayTry()) return;
+          order.remove(n);
+          if (await activate(n)) return;
+        }
       }
     }
     for (int i = 0; i < order.length && mayTry(); i += 6) {
@@ -675,7 +732,11 @@ class Vayu extends ChangeNotifier {
       );
   }
 
-  Future<void> connect({bool checked = false, bool smart = false}) async {
+  Future<void> connect({
+    bool checked = false,
+    bool smart = false,
+    List<Json> backups = const [],
+  }) async {
     if (stale) throw Problem('proxy');
     if (active || current == null) return;
     final node = current!;
@@ -696,6 +757,7 @@ class Vayu extends ChangeNotifier {
       'directIran': directIran,
       'checks': checks,
       'smart': smart,
+      if (smart && backups.isNotEmpty) 'standbys': backups.map(nodeId).toList(),
     };
     final config = runtimeConfig(
       node,
@@ -703,6 +765,7 @@ class Vayu extends ChangeNotifier {
       tun,
       directIran: directIran,
     );
+    if (smart) configureFailover(config, backups);
     final inbound = config['inbounds'] as List;
     for (int i = 0; i < targets.length; i++) {
       inbound.add(probeInbound('health$i', checks[i], targets[i]));
@@ -715,12 +778,18 @@ class Vayu extends ChangeNotifier {
         'mode': mode,
         'system': system,
         'resolver': host == AppHost.macOS && tun ? macDns : data['dns'],
-        'excluded': host.exclusions && tun ? (data['excluded'] ?? []) : [],
+        if (host.exclusions && tun && data['onlyApps'] == true)
+          'included': data['included'] ?? [],
+        'excluded': host.exclusions && tun && data['onlyApps'] != true
+            ? (data['excluded'] ?? [])
+            : [],
         'session': meta,
       }),
     );
     if (jsonDecode(raw!)['success'] != true) throw Problem('core');
+    _sleepingSession = null;
     session = meta;
+    menuStatus();
     rx = tx = 0;
     down = up = null;
     lastCheck = now;
@@ -733,7 +802,7 @@ class Vayu extends ChangeNotifier {
     if (checked) await checkRoute();
   }
 
-  Future<void> checkRoute() async {
+  Future<void> checkRoute({bool silent = false}) async {
     final token = session;
     if (token == null || token['checks'] == null || verifying) return;
     verifying = true;
@@ -745,15 +814,18 @@ class Vayu extends ChangeNotifier {
       if ((mobile || tun || host.worker) &&
           await platform.invokeMethod<String>('session') == null) {
         session = null;
+        menuStatus();
         cancel = true;
         if (!mobile) message(err(Problem(host.worker ? 'core' : 'network')));
         return;
       }
       token['checked'] = ms < 0 ? 0 : now;
       token['ms'] = ms;
-      ranking.record(current!, ms);
+      final route = routedNode;
+      if (route != null) ranking.record(route, ms);
       if (busy != 'smart') {
         await saveQuality();
+        if (silent) return;
         message(
           ms < 0
               ? t(
@@ -771,13 +843,20 @@ class Vayu extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _sleepingSession = null;
+    _networkDebounce?.cancel();
     final raw = await platform.invokeMethod<String>(
       'stop',
       envelope('stopXray'),
     );
     if (jsonDecode(raw!)['success'] != true) throw Problem('core');
     session = null;
+    menuStatus();
     down = up = null;
+    if (_speedDirty) {
+      _speedDirty = false;
+      await saveQuality();
+    }
     update();
     if (data['seedV2'] != true && _lifecycle != null) {
       Timer.run(ensureDefault);
@@ -790,7 +869,7 @@ class Vayu extends ChangeNotifier {
   int _idleSamples = 0;
   int lastCheck = 0;
   Future<void> tick() async {
-    if (fetching || !active || !_visible) return;
+    if (fetching || !active || !_visible && host != AppHost.macOS) return;
     fetching = true;
     final token = session;
     final previous = (rx, tx, up, down);
@@ -799,15 +878,19 @@ class Vayu extends ChangeNotifier {
           await platform.invokeMethod<String>('session') == null) {
         if (session == token) {
           session = null;
+          menuStatus();
           if (!mobile) message(err(Problem(host.worker ? 'core' : 'network')));
           down = up = null;
         }
         return;
       }
-      if (token != session || !_visible) return;
+      if (token != session || !_visible && host != AppHost.macOS) return;
       if (_idleSamples >= 4 && now - lastCheck < 3800) return;
       final v = await totals(
         token!['port'],
+        observed: (statuses) {
+          if (token == session) applyObservation(statuses);
+        },
       ).timeout(const Duration(seconds: 3));
       if (token != session) return;
       _idleSamples = rx == v[0] && tx == v[1] ? _idleSamples + 1 : 0;
@@ -818,6 +901,18 @@ class Vayu extends ChangeNotifier {
       up = tx == null
           ? null
           : ((v[1] - tx!) * 1000 / dt).round().clamp(0, 1 << 52);
+      if (dt >= 750 &&
+          dt <= 5000 &&
+          (down ?? 0) >= 32768 &&
+          !directIran &&
+          !unreachable) {
+        final route = routedNode;
+        if (route != null) {
+          ranking.of(route)?.observe(down!);
+          _speedDirty = true;
+        }
+      }
+      menuStatus();
       lastCheck = now;
       rx = v[0];
       tx = v[1];
@@ -852,7 +947,10 @@ class Vayu extends ChangeNotifier {
     seconds.dispose();
     counters.dispose();
     _lifecycle?.dispose();
-    if (host == AppHost.android && _lifecycle != null) {
+    _networkDebounce?.cancel();
+    _updateTimer?.cancel();
+    releases.cancel();
+    if ((mobile || host == AppHost.macOS) && _lifecycle != null) {
       platform.setMethodCallHandler(null);
     }
     unawaited(cancelMaintenance());

@@ -6,11 +6,11 @@ Vayu is a Persian-first Flutter client for Xray with English support. It imports
 
 ![Vayu desktop with sample profiles](docs/desktop.png)
 
-## Platforms in 0.6
+## Platforms in 0.7
 
 | Target | Proxy | TUN | Verification |
 | --- | --- | --- | --- |
-| Android 8+ ARM64 | Local HTTP and SOCKS5 service | Android VPN service with app exclusions | Emulator transfer checks |
+| Android 8+ ARM64 | Local HTTP and SOCKS5 service | Android VPN service with app allow and bypass lists | Emulator transfer checks |
 | macOS 13+ Apple Silicon | Local or optional system SOCKS | Experimental utun helper | Proxy transfers, synthetic TUN frames and conflict detection |
 | iOS 15+ | Foreground only | Packet Tunnel extension | Unsigned device build, no device verification |
 | Windows x64 | Local HTTP and SOCKS5 | Wintun, administrator rights required | Local HTTP and SOCKS5 transfers in CI |
@@ -68,10 +68,31 @@ The public feed is added once per installation or upgrade. Existing selections a
 - Confirming the route test allows small HTTPS requests through candidate servers to cp.cloudflare.com and www.gstatic.com. The app verifies the TLS certificate and expects a 204 status from /generate_204. The number in the UI is the time to the response header, including the proxy connection and TLS. It measures reachability on those paths only. It cannot establish bandwidth, real location, device-wide routing or access to every service.
 - Ping all uses the visible list. Test feed uses just that subscription. The server menu can test a single profile. An isolated, temporary Xray instance routes fixed loopback inbounds to the intended outbounds. There are up to six active probes, a four-second limit per probe and twelve profiles per core batch. Tests skip explicitly local and private hosts. Domain names are checked syntactically. DNS changes and malicious upstreams are outside this protection.
 - During the sweep fresh successes sort above unknown and failed profiles. Cancel keeps completed results. The early-connect button retests eligible successful profiles without waiting for the sweep. After the first pass, up to six leaders are checked on a second origin. If they all fail that origin, the first-pass results are retained. The completion count describes the first pass. The ready list reflects the latest checks.
-- Quality uses up to six recent trials per profile. Its cost in milliseconds is median successful latency + 0.30 × successful range + 1200 × failure fraction + 110 when only one success is available. The latency tab sorts by last response time. Results display as fresh for 10 minutes. History older than 24 hours is dropped on restore or the next results save. No network identifiers are collected. A network change can affect ranking, so the app probes again before connecting.
+- Quality uses six recent trials per profile with separate network-type histories. Observed download throughput and a successful streak weigh 25% each, median latency and success rate weigh 20% each, and relative jitter weighs 10%. Throughput is a passive estimate with a neutral default. Direct Iran sessions skip speed learning. Results are fresh for ten minutes and expire after a day.
 - Smart connect skips recognized plaintext profiles. It first tries one recent healthy route if available and verifies it after activation. On failure it tries recent winners plus different hosts and transports in groups of six. The quick deadline is 3.3 seconds per group, with up to 420 ms after the first success for nearby contenders. It starts no new batch after 18 seconds or new connection attempt after 20 seconds. An in-flight check or OS consent prompt can take longer. Canceled requests carry no penalty.
-- The active outbound is then checked via fixed loopback inbounds on that same core, trying Google then Cloudflare if necessary. A failed smart activation is stopped before the next, up to three activations in one search. Manual connections are also checked once test consent has been given and stay on the selected server. Check current route repeats the test. The status is time-limited, with no background surveillance or automatic handoff after initial success.
+- The active outbound is then checked via fixed loopback inbounds on that same core, trying Google then Cloudflare if necessary. A failed smart activation is stopped before the next, up to three activations in one search. Manual connections are also checked once test consent has been given and stay on the selected server. Check current route repeats the test. Manual checks and route verification expire after ten minutes.
 - A successful smart search remembers the chosen subscription or favorites filter for the home button. Searches save matching IDs, not the typed text. Empty selections require a new choice. Use All with an empty search to widen the pool intentionally.
+
+## Smart connect 2 and platform controls
+
+Opt in to automatic failover in Settings. Smart sessions can retain up to two recently tested encrypted backups from distinct hosts in the same selection. Xray checks them and the primary against Cloudflare approximately every 45 seconds. Weighted least-load routing prefers the primary. Iran rules still take precedence. Existing sockets may need retries and the exit IP may change. If every route fails, unrelated traffic has no direct fallback. This feature is not a system kill switch.
+
+macOS adds a status menu, login setting and optional recovery after wake. Closing the window keeps the app running. Android adds a tile, widget, approximate notification rates and optional recovery on network changes when the UI is active. The recovery setting can restart the tunnel, temporarily interrupting protection. Use Shift+Command+V on macOS, Ctrl+Shift+V on Windows and Linux, or the iOS home screen quick action.
+
+## Signed releases
+
+Use [stable downloads](https://github.com/mrdrliam/vayu/releases/latest). GitHub Actions artifacts can have temporary Android signers. Back up profiles before replacing an incompatible installation. macOS builds are ad hoc signed. iOS requires local provisioning.
+
+The app checks GitHub on launch and every 12 hours while visible, except on iOS. Checks can be disabled. Downloads are opt-in. The stable channel rejects betas. The beta channel also considers public prereleases. The client authenticates Ed25519 metadata with a pinned public key, restricts HTTPS redirects, checks version and build, and validates package length and SHA-256. Android verifies the installed signer and opens the package installer. macOS stages and checks the signed bundle before swapping it in a writable location after confirmation. Windows and Linux reveal the verified portable archive for manual extraction.
+
+To package a release, stage the five archives named in tool/release.py. Keep both private keys outside the repository and release folder. Run with an Ed25519-capable OpenSSL and an isolated key file with mode 0600.
+
+~~~sh
+python3 tool/release.py "$DIST" --key "$SIGNING_KEY_PATH" --notes "$NOTES"
+VAYU_RELEASE_DIR="$DIST" flutter test test/releases_test.dart
+~~~
+
+Publish the matching v-prefixed tag with vayu-update.json and those assets. GitHub Actions does not receive the update signing key.
 
 ## Build
 
@@ -113,7 +134,7 @@ The two artifacts in a run share a signing key. Without a configured signing key
 
 ## Reproducing verification
 
-On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 39 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
+On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
 
 For the desktop smoke test run `python3 tool/fixture.py` after verification in a separate terminal. In this directory run `bash mac/build.sh --loopback` then `build/LoopCheck.app/Contents/MacOS/Vayu`. Close other local proxies on 10808 first. The fixture accepts only a test request to the documentation address 192.0.2.1 port 19892 and routes it to a fixed local HTTP response. Stop the fixture with Ctrl+C. These tests use no provider accounts.
 

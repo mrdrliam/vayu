@@ -15,16 +15,33 @@ const lifetimeMs = 24 * 60 * 60 * 1000;
 class Quality {
   final List<int> samples;
   int checked;
+  int? throughput;
+  // Passive lower bound, based on useful traffic rather than synthetic downloads.
+  void observe(int bytesPerSecond) {
+    if (bytesPerSecond < 32768 || !good) return;
+    final previous = throughput ?? bytesPerSecond;
+    throughput = max(bytesPerSecond, (previous * .96).round());
+    _cost = null;
+  }
+
   Quality({List<int> values = const [], this.checked = 0})
     : samples = List.of(values);
   factory Quality.restore(Json data) =>
-      Quality(values: (data['v'] as List).cast<int>(), checked: data['t']);
-  Json save() => {'v': samples, 't': checked};
+      Quality(values: (data['v'] as List).cast<int>(), checked: data['t'])
+        ..throughput = data['speed'];
+  Json save() => {
+    'v': samples,
+    't': checked,
+    if (throughput != null) 'speed': throughput,
+  };
   double? _cost;
   void add(int ms, [int? time]) {
     _cost = null;
     final at = time ?? now;
-    if (at - checked > lifetimeMs) samples.clear();
+    if (at - checked > lifetimeMs) {
+      samples.clear();
+      throughput = null;
+    }
     samples.add(ms);
     if (samples.length > 6) samples.removeAt(0);
     checked = at;
@@ -40,9 +57,17 @@ class Quality {
     if (times.isEmpty) return 999999;
     final n = times.length;
     final median = (times[n ~/ 2] + times[(n - 1) ~/ 2]) / 2;
-    final variation = times.last - times.first;
     final failureRate = 1 - n / samples.length;
-    return median + .30 * variation + 1200 * failureRate + (n == 1 ? 110 : 0);
+    final streak = samples.reversed.takeWhile((ms) => ms >= 0).length;
+    final jitter = (times.last - times.first) / max(1, median);
+    final speed = throughput;
+    // Lower cost wins. Unknown throughput is neutral and a single fast
+    // response cannot represent a sustained, stable route.
+    return 200 * median / (median + 350) +
+        250 * (1 - min(streak, 4) / 4) +
+        200 * failureRate +
+        100 * jitter / (1 + jitter) +
+        250 * (speed == null ? .5 : 524288 / (524288 + speed));
   }
 }
 
@@ -81,21 +106,34 @@ bool publicCandidate(Json o) {
 }
 
 class Ranking {
-  final history = <String, Quality>{};
+  String network = 'default';
+  final _profiles = <String, Map<String, Quality>>{};
+  Map<String, Quality> get history => _profiles[network] ??= {};
+  String? winner(Json data) =>
+      network == 'default' ? data['winner'] : data['winner.' + network];
   void restore(Json saved) {
     for (final e in saved.entries) {
       final q = Quality.restore(e.value);
-      if (q.samples.isNotEmpty && now - q.checked < lifetimeMs)
-        history[e.key] = q;
+      if (q.samples.isNotEmpty && now - q.checked < lifetimeMs) {
+        final parts = e.key.split('|');
+        final name = parts.length == 1 ? 'default' : parts.first;
+        (_profiles[name] ??= {})[parts.last] = q;
+      }
     }
   }
 
   Json snapshot(Iterable<Json> list) {
     final ids = list.map(nodeId).toSet();
-    history.removeWhere(
-      (k, v) => !ids.contains(k) || now - v.checked >= lifetimeMs,
-    );
-    return {for (final e in history.entries) e.key: e.value.save()};
+    final out = <String, dynamic>{};
+    _profiles.forEach((net, book) {
+      book.removeWhere(
+        (k, v) => !ids.contains(k) || now - v.checked >= lifetimeMs,
+      );
+      for (final e in book.entries) {
+        out[net == 'default' ? e.key : net + '|' + e.key] = e.value.save();
+      }
+    });
+    return out;
   }
 
   Quality? of(Json node) => history[nodeId(node)];
@@ -111,6 +149,25 @@ class Ranking {
 
     final v = value(a).compareTo(value(b));
     return v == 0 ? nodeId(a).compareTo(nodeId(b)) : v;
+  }
+
+  List<Json> alternatives(Json primary, List<Json> eligible) {
+    final seen = {address(primary).toLowerCase()};
+    final verified =
+        eligible
+            .where(
+              (o) =>
+                  nodeId(o) != nodeId(primary) &&
+                  of(o)?.good == true &&
+                  publicCandidate(o) &&
+                  encrypted(o),
+            )
+            .toList()
+          ..sort(compare);
+    return verified
+        .where((o) => seen.add(address(o).toLowerCase()))
+        .take(2)
+        .toList();
   }
 
   List<Json> plan(List<Json> pool, String? last, {Random? random}) {
@@ -131,9 +188,7 @@ class Ranking {
     }
     recent.sort((a, b) {
       double score(Json n) =>
-          of(n)!.cost +
-          (of(n)!.fresh ? 0 : 900) -
-          (nodeId(n) == last ? 120 : 0);
+          of(n)!.cost + (of(n)!.fresh ? 0 : 900) - (nodeId(n) == last ? 35 : 0);
       return score(a).compareTo(score(b));
     });
     unknown.shuffle(random);

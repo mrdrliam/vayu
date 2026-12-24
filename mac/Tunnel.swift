@@ -96,64 +96,71 @@ final class MacTunnel {
   // actual outbound so the original SNI, Host and certificate checks survive.
   static func prepared(_ config: ObjectMap, uplink: String, resolver: String) throws -> ObjectMap {
     guard var outputs = config["outbounds"] as? [ObjectMap],
-      outputs.count == 1 || (outputs.count == 2 && outputs[1]["tag"] as? String == "direct-ir"
-        && outputs[1]["protocol"] as? String == "freedom"),
-      let relay = outputs[0]["tag"] as? String,
-      let settings = outputs[0]["settings"] as? ObjectMap,
+      (1...4).contains(outputs.count), let relay = outputs[0]["tag"] as? String,
+      relay == "proxy",
       let incoming = config["inbounds"] as? [ObjectMap],
       let tunnel = incoming.first?["tag"] as? String,
       incoming.first?["protocol"] as? String == "tun"
     else { throw TunError.setup }
     var cfg = config
-    var stream = outputs[0]["streamSettings"] as? ObjectMap ?? [:]
-    var sock: ObjectMap = ["interface": uplink]
     var hosts = [String: [String]]()
-    var names = [String]()
-    if let host = settings["address"] as? String { names.append(host) }
-    if let peers = settings["peers"] as? [ObjectMap] {
-      for peer in peers {
-        if let address = peer["endpoint"] as? String,
-          let name = URLComponents(string: "udp://" + address)?.host
-        {
-          names.append(name.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
+    var tags = Set<String>()
+    for index in outputs.indices {
+      guard let tag = outputs[index]["tag"] as? String, tags.insert(tag).inserted else {
+        throw TunError.setup
+      }
+      if tag == "direct-ir", outputs[index]["protocol"] as? String == "freedom" {
+        outputs[index]["streamSettings"] = ["sockopt": ["interface": uplink]]
+        continue
+      }
+      guard ["proxy", "spare1", "spare2"].contains(tag),
+        let settings = outputs[index]["settings"] as? ObjectMap
+      else { throw TunError.setup }
+      var stream = outputs[index]["streamSettings"] as? ObjectMap ?? [:]
+      var sock: ObjectMap = ["interface": uplink]
+      var names = [String]()
+      if let host = settings["address"] as? String { names.append(host) }
+      if let peers = settings["peers"] as? [ObjectMap] {
+        for peer in peers {
+          if let address = peer["endpoint"] as? String,
+            let name = URLComponents(string: "udp://" + address)?.host
+          {
+            names.append(name.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
+          }
         }
       }
-    }
-    guard !names.isEmpty else { throw TunError.setup }
-    for name in names {
-      guard !name.isEmpty, !name.utf8.contains(0) else { throw TunError.setup }
-      var a4 = in_addr()
-      var a6 = in6_addr()
-      if inet_pton(AF_INET, name, &a4) == 1 || inet_pton(AF_INET6, name, &a6) == 1 { continue }
-      var head: UnsafeMutablePointer<addrinfo>?
-      var hints = addrinfo()
-      hints.ai_family = AF_UNSPEC
-      hints.ai_socktype = SOCK_STREAM
-      hints.ai_flags = AI_ADDRCONFIG
-      guard getaddrinfo(name, nil, &hints, &head) == 0, let head else { throw TunError.setup }
-      defer { freeaddrinfo(head) }
-      var next: UnsafeMutablePointer<addrinfo>? = head
-      var answers = [String]()
-      while let item = next?.pointee {
-        var address = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-        if getnameinfo(
-          item.ai_addr, item.ai_addrlen, &address, socklen_t(address.count), nil, 0, NI_NUMERICHOST)
-          == 0
-        {
-          answers.append(String(cString: address))
+      guard !names.isEmpty else { throw TunError.setup }
+      for name in names {
+        guard !name.isEmpty, !name.utf8.contains(0) else { throw TunError.setup }
+        var a4 = in_addr()
+        var a6 = in6_addr()
+        if inet_pton(AF_INET, name, &a4) == 1 || inet_pton(AF_INET6, name, &a6) == 1 { continue }
+        var head: UnsafeMutablePointer<addrinfo>?
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        hints.ai_flags = AI_ADDRCONFIG
+        guard getaddrinfo(name, nil, &hints, &head) == 0, let head else { throw TunError.setup }
+        defer { freeaddrinfo(head) }
+        var next: UnsafeMutablePointer<addrinfo>? = head
+        var answers = [String]()
+        while let item = next?.pointee {
+          var address = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+          if getnameinfo(
+            item.ai_addr, item.ai_addrlen, &address, socklen_t(address.count), nil, 0,
+            NI_NUMERICHOST)
+            == 0
+          {
+            answers.append(String(cString: address))
+          }
+          next = item.ai_next
         }
-        next = item.ai_next
+        guard !answers.isEmpty else { throw TunError.setup }
+        hosts["full:" + name.lowercased()] = answers
       }
-      guard !answers.isEmpty else { throw TunError.setup }
-      hosts["full:" + name.lowercased()] = answers
-    }
-    if !hosts.isEmpty { sock["domainStrategy"] = "ForceIP" }
-    stream["sockopt"] = sock
-    outputs[0]["streamSettings"] = stream
-    if outputs.count == 2 {
-      // A direct socket must leave on the physical uplink, or the split
-      // routes will feed it straight back into this same TUN.
-      outputs[1]["streamSettings"] = ["sockopt": ["interface": uplink]]
+      if !hosts.isEmpty { sock["domainStrategy"] = "ForceIP" }
+      stream["sockopt"] = sock
+      outputs[index]["streamSettings"] = stream
     }
     if resolver == "original" {
       if !hosts.isEmpty { cfg["dns"] = ["hosts": hosts, "servers": ["localhost"]] }
@@ -169,21 +176,32 @@ final class MacTunnel {
       let endpoints: [ObjectMap] = servers.map {
         ["address": "https://" + $0 + "/dns-query", "timeoutMs": 2500]
       }
-      cfg["dns"] = [
-        "tag": "vayu-doh", "hosts": hosts, "servers": endpoints,
-        "enableParallelQuery": false,
-      ] as ObjectMap
+      cfg["dns"] =
+        [
+          "tag": "vayu-doh", "hosts": hosts, "servers": endpoints,
+          "enableParallelQuery": false,
+        ] as ObjectMap
       outputs.append(["protocol": "dns", "tag": "vayu-resolver", "settings": ObjectMap()])
       // Only port 53 from the TUN enters the DNS handler. Queries to the
       // upstream HTTPS resolver always use the selected Xray relay.
+      var routing = cfg["routing"] as? ObjectMap ?? [:]
+      var upstream: ObjectMap = ["type": "field", "inboundTag": ["vayu-doh"]]
+      if routing["balancers"] != nil {
+        upstream["balancerTag"] = "smart"
+      } else {
+        upstream["outboundTag"] = relay
+      }
       let rules: [ObjectMap] = [
-        ["type": "field", "inboundTag": ["vayu-doh"], "outboundTag": relay],
-        ["type": "field", "inboundTag": [tunnel], "port": "53", "network": "tcp,udp",
-         "outboundTag": "vayu-resolver"],
+        upstream,
+        [
+          "type": "field", "inboundTag": [tunnel], "port": "53", "network": "tcp,udp",
+          "outboundTag": "vayu-resolver",
+        ],
       ]
-      let routing = cfg["routing"] as? ObjectMap
-      let userRules = routing?["rules"] as? [ObjectMap] ?? []
-      cfg["routing"] = ["domainStrategy": "AsIs", "rules": rules + userRules] as ObjectMap
+      let userRules = routing["rules"] as? [ObjectMap] ?? []
+      routing["rules"] = rules + userRules
+      routing["domainStrategy"] = "AsIs"
+      cfg["routing"] = routing
     }
     cfg["outbounds"] = outputs
     return cfg

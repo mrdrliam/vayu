@@ -116,6 +116,7 @@ class RefreshJob : JobService() {
                             vault.save(arg)
                             ""
                         }
+                        "network" -> networkKind()
                         "invoke" -> handleCore(arg)
                         else -> error("Unsupported job request")
                     }

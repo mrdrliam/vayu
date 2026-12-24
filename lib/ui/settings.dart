@@ -166,13 +166,24 @@ extension Preferences on _Shell {
             if (s.host.exclusions)
               row(
                 L.layoutGrid,
-                t('برنامه‌های خارج از VPN', 'Bypass VPN'),
+                s.data['onlyApps'] == true
+                    ? t('فقط این برنامه‌ها', 'Only selected apps')
+                    : t('برنامه‌های خارج از VPN', 'Bypass VPN'),
                 TextButton(
                   onPressed: s.active || s.working ? null : selectApps,
                   child: Text(
-                    (s.data['excluded'] ?? []).isEmpty
+                    (s.data[s.data['onlyApps'] == true
+                                    ? 'included'
+                                    : 'excluded'] ??
+                                [])
+                            .isEmpty
                         ? t('انتخاب', 'Select')
-                        : s.data['excluded'].length.toString(),
+                        : s
+                              .data[s.data['onlyApps'] == true
+                                  ? 'included'
+                                  : 'excluded']
+                              .length
+                              .toString(),
                   ),
                 ),
               ),
@@ -244,6 +255,58 @@ extension Preferences on _Shell {
           ),
           gap,
         ]),
+        group(t('اتصال هوشمند ۲', 'Smart connect 2'), [
+          row(
+            L.activity,
+            t('تعویض هنگام اختلال', 'Automatic failover'),
+            Switch(
+              value: s.failover,
+              onChanged: s.working || s.active
+                  ? null
+                  : (v) async {
+                      if (!v || await allowChecks())
+                        await s.option({'failover': v});
+                    },
+            ),
+          ),
+          Text(
+            t(
+              'در اتصال هوشمند، مسیر اصلی و حداکثر دو پشتیبان تأییدشده از همین فهرست هر ۴۵ ثانیه با Cloudflare بررسی می‌شوند. هنگام خرابی، اتصال‌های جدید به مسیر سالم می‌روند.',
+              'Smart connections check the primary and up to two verified backups from the same selection via Cloudflare every 45 seconds. New connections use a healthy route.',
+            ),
+            style: style(12, pale),
+          ),
+          if (s.host == AppHost.macOS || s.host == AppHost.android) ...[
+            row(
+              L.refreshCw,
+              s.host == AppHost.macOS
+                  ? t('اتصال مجدد پس از بیداری', 'Reconnect on wake')
+                  : t(
+                      'اتصال مجدد با تغییر شبکه',
+                      'Reconnect on network change',
+                    ),
+              Switch(
+                value: s.data['reconnect'] == true,
+                onChanged: s.working ? null : (v) => s.option({'reconnect': v}),
+              ),
+            ),
+            Text(
+              t(
+                'اگر بررسی مسیر هوشمند دو بار ناموفق باشد، وایو دوباره وصل می‌شود. در این فاصله ترافیک ممکن است از تونل خارج شود.',
+                'After two failed checks, Vayu reconnects the smart session. Traffic may bypass the tunnel during restart.',
+              ),
+              style: style(12, pale),
+            ),
+          ],
+          gap,
+          Text(
+            t(
+              'رتبه‌بندی با سرعت واقعی دانلود، پایداری، تأخیر، نوسان و نرخ موفقیت انجام می‌شود.',
+              'Ranking uses observed download speed, stability, latency, jitter and success rate.',
+            ),
+            style: style(12, pale),
+          ),
+        ]),
         group(t('اشتراک', 'Subscriptions'), [
           row(
             L.refreshCw,
@@ -302,6 +365,30 @@ extension Preferences on _Shell {
           ),
         ]),
         group(t('برنامه', 'App'), [
+          if (s.host == AppHost.macOS)
+            row(
+              L.power,
+              t('اجرا هنگام ورود به مک', 'Open at login'),
+              Switch(value: s.loginEnabled, onChanged: s.login),
+            ),
+          if (!s.mobile)
+            row(
+              L.zap,
+              t('میانبر اتصال', 'Toggle connection'),
+              txt(
+                s.host == AppHost.macOS ? '⇧⌘V' : 'Ctrl + Shift + V',
+                13,
+                peach,
+              ),
+            ),
+          if (s.host == AppHost.android)
+            Text(
+              t(
+                'برای اتصال سریع، کاشی وایو را به تنظیمات سریع یا ویجت آن را به صفحهٔ خانه اضافه کن.',
+                'Add the Vayu Quick Settings tile or the home screen widget to toggle your connection.',
+              ),
+              style: style(12, pale),
+            ),
           row(
             L.languages,
             t('زبان', 'Language'),
@@ -335,7 +422,153 @@ extension Preferences on _Shell {
               ),
             ),
           ),
-          row(L.info, 'Vayu  0.6.0', txt('Xray 26.12.22', 12, pale)),
+          if (s.host == AppHost.android)
+            row(
+              L.activity,
+              t('سرعت در اعلان', 'Notification speed'),
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await platform.invokeMethod<void>('notifications');
+                  } catch (_) {}
+                },
+                child: Text(t('مجوز اعلان', 'Permission')),
+              ),
+            ),
+        ]),
+        group(t('به‌روزرسانی وایو', 'Vayu updates'), [
+          row(L.info, 'Vayu  $appVersion', txt('Xray 26.12.22', 12, pale)),
+          if (s.host == AppHost.ios)
+            Text(
+              t(
+                'نسخهٔ iOS به نصب با امضای اپل نیاز دارد.',
+                'Install iOS releases with your Apple provisioning profile.',
+              ),
+              style: style(12, pale),
+            )
+          else ...[
+            row(
+              L.refreshCw,
+              t('بررسی خودکار', 'Automatic checks'),
+              Switch(
+                value: s.autoCheck,
+                onChanged: s.updating || s.working
+                    ? null
+                    : (v) async {
+                        await s.option({'checkApp': v});
+                        if (v) await s.checkVersion(manual: true);
+                      },
+              ),
+            ),
+            row(
+              L.arrowDownLeft,
+              t('دانلود خودکار', 'Automatic downloads'),
+              Switch(
+                value: s.autoDownload && s.autoCheck,
+                onChanged: s.updating || s.working || !s.autoCheck
+                    ? null
+                    : (v) async {
+                        await s.option({'downloadApp': v});
+                        if (v && s.release != null && s.package == null)
+                          await s.getPackage();
+                      },
+              ),
+            ),
+            row(
+              L.layers,
+              t('کانال انتشار', 'Channel'),
+              DropdownButton<bool>(
+                underline: const SizedBox(),
+                value: s.beta,
+                items: [
+                  DropdownMenuItem(
+                    value: false,
+                    child: txt(t('پایدار', 'Stable'), 13, peach),
+                  ),
+                  DropdownMenuItem(
+                    value: true,
+                    child: txt(t('آزمایشی', 'Beta'), 13, peach),
+                  ),
+                ],
+                onChanged: s.updating || s.working
+                    ? null
+                    : (v) async {
+                        if (v == null || v == s.beta) return;
+                        await s.option({'beta': v});
+                        s.release = null;
+                        s.package = null;
+                        await s.checkVersion(manual: true);
+                      },
+              ),
+            ),
+            Text(
+              t(
+                'هنگام استفاده از برنامه، هر ۱۲ ساعت نسخهٔ امضاشده در گیت‌هاب بررسی می‌شود. دانلود خودکار ممکن است از اینترنت همراه استفاده کند. نصب با تأیید تو انجام می‌شود.',
+                'While open, Vayu checks GitHub for signed releases every 12 hours. Automatic downloads may use mobile data. Installation requires your approval.',
+              ),
+              style: style(12, pale),
+            ),
+            TextButton(
+              onPressed: s.updating ? null : () => s.checkVersion(manual: true),
+              child: Text(
+                s.checking
+                    ? t('در حال بررسی…', 'Checking…')
+                    : t('بررسی نسخهٔ جدید', 'Check for updates'),
+              ),
+            ),
+            if (s.release case final release?) ...[
+              const Divider(),
+              row(
+                L.shieldCheck,
+                'Vayu  ' + release.version,
+                txt(bytes(release.size), 12, mint),
+              ),
+              Text(release.notes, style: style(13, pale)),
+              gap,
+              if (s.progress != null)
+                LinearProgressIndicator(value: s.progress! / 100)
+              else if (s.package == null)
+                primary(
+                  t('دانلود نسخه', 'Download'),
+                  L.arrowDownLeft,
+                  s.getPackage,
+                )
+              else if (s.active || s.working)
+                Text(
+                  t(
+                    'برای نصب ابتدا اتصال را قطع کن.',
+                    'Disconnect before installing.',
+                  ),
+                  style: style(13, peach),
+                )
+              else
+                primary(
+                  s.host.worker
+                      ? t('نمایش بسته', 'Show package')
+                      : t('نصب نسخه', 'Install update'),
+                  L.check,
+                  () async {
+                    if (s.host.worker ||
+                        await confirm(
+                          t('نصب به‌روزرسانی', 'Install update'),
+                          s.host == AppHost.macOS
+                              ? t(
+                                  'وایو جایگزین و دوباره اجرا می‌شود.',
+                                  'Replace Vayu and restart the app?',
+                                )
+                              : t(
+                                  'فایل تأیید شده است. نصب‌کنندهٔ اندروید باز می‌شود.',
+                                  'The package is verified. Open the Android installer?',
+                                ),
+                          t('ادامه', 'Continue'),
+                        )) {
+                      await s.installPackage();
+                    }
+                  },
+                ),
+              gap,
+            ],
+          ],
         ]),
       ],
     );

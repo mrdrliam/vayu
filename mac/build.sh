@@ -27,6 +27,6 @@ clang -O2 -arch arm64 -mmacosx-version-min=13.0 -Wall -Wextra -Werror "$A/Channe
 codesign -fs - "$B/MacOS/VayuTun"
 digest=$(shasum -a 256 "$B/MacOS/VayuTun" | cut -d ' ' -f1)
 printf 'let helperDigest = "%s"\n' "$digest" > "$A/HelperDigest.swift"
-swiftc -swift-version 5 -target arm64-apple-macosx13.0 -O -F "$B/Frameworks" -framework FlutterMacOS -framework SystemConfiguration -lresolv -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' mac/main.swift apple/Core.swift apple/Vault.swift mac/Tunnel.swift mac/Proxy.swift "$A/HelperDigest.swift" "$A/Channel.o" mac/libXray.a -o "$B/MacOS/Vayu"
+swiftc -swift-version 5 -target arm64-apple-macosx13.0 -O -F "$B/Frameworks" -framework FlutterMacOS -framework SystemConfiguration -lresolv -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' mac/main.swift mac/Update.swift apple/Core.swift apple/Vault.swift mac/Tunnel.swift mac/Proxy.swift "$A/HelperDigest.swift" "$A/Channel.o" mac/libXray.a -o "$B/MacOS/Vayu"
 codesign -fs - "$(dirname "$B")"
 codesign --verify --deep --strict "$(dirname "$B")"

@@ -10,6 +10,7 @@ import libXray.LibXray
 import org.json.JSONObject
 
 class Tunnel : VpnService() {
+    private val rate by lazy { LiveRate(this, 40) }
     companion object {
         val queue = Executors.newSingleThreadExecutor()
         @Volatile var pending: String? = null
@@ -87,7 +88,20 @@ class Tunnel : VpnService() {
                         .addRoute("::", 0)
                         .addDnsServer(dns)
                 val excluded = req.optJSONArray("excluded")
-                if (excluded != null)
+                val included = req.optJSONArray("included")
+                if (included != null) {
+                    check((excluded?.length() ?: 0) == 0)
+                    var installed = 0
+                    for (i in 0 until included.length()) {
+                        try {
+                            builder.addAllowedApplication(included.getString(i))
+                            installed++
+                        } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                            /* uninstalled */
+                        }
+                    }
+                    check(installed > 0) // An empty allow list captures every app.
+                } else if (excluded != null)
                     for (i in 0 until excluded.length()) {
                         try {
                             builder.addDisallowedApplication(excluded.getString(i))
@@ -112,9 +126,10 @@ class Tunnel : VpnService() {
                         .put("method", "runXray")
                         .put("payload", payload)
                 val response = LibXray.invoke(command.toString())
-                if (JSONObject(response).getBoolean("success"))
+                if (JSONObject(response).getBoolean("success")) {
                     session = req.getJSONObject("session").toString()
-                else shutdown()
+                    rate.start()
+                } else shutdown()
                 reply?.invoke(response)
             } catch (_: Exception) {
                 shutdown()
@@ -127,6 +142,7 @@ class Tunnel : VpnService() {
     fun shutdown() {
         if (active === this) {
             session = null
+            rate.stop()
             runCatching { LibXray.invoke("""{"apiVersion":3,"method":"stopXray","payload":{}}""") }
             runCatching { LibXray.resetDNS() }
             runCatching { tun?.close() }

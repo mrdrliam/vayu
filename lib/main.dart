@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'engine.dart';
 import 'health.dart';
+import 'releases.dart';
 import 'store.dart';
 import 'platform/host.dart';
 import 'platform/desktop.dart';
@@ -106,7 +107,19 @@ class Client extends StatelessWidget {
               child: child!,
             )
           : null,
-      home: Shell(state),
+      home: state.host.worker
+          ? CallbackShortcuts(
+              bindings: {
+                const SingleActivator(
+                  LogicalKeyboardKey.keyV,
+                  control: true,
+                  shift: true,
+                ): () =>
+                    state.toggle?.call(),
+              },
+              child: Focus(autofocus: true, child: Shell(state)),
+            )
+          : Shell(state),
     ),
   );
 }
@@ -128,7 +141,30 @@ class _Shell extends State<Shell> {
   bool wide = false;
   bool get edgeHome => s.host == AppHost.android && !wide && page == 0;
   @override
+  void initState() {
+    super.initState();
+    s.toggle = quick;
+  }
+
+  Future<void> quick() async {
+    if (!mounted ||
+        !s.loaded ||
+        s.working ||
+        s.locked ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    if (s.active) return s.action('stop', s.stop);
+    if (s.current == null) {
+      go(1);
+      return;
+    }
+    if (s.automatic) return runTest(s.smartPool, fastest: true, home: true);
+    return connectSelected();
+  }
+
+  @override
   void dispose() {
+    s.toggle = null;
     search.dispose();
     super.dispose();
   }

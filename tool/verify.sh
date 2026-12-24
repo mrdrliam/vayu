@@ -20,3 +20,4 @@ VAYU_TLS_TEST="$D" VAYU_PROBE="$D/probe" VAYU_SHOTS="$D" flutter test --no-pub -
 PYTHONDONTWRITEBYTECODE=1 python3 tool/geo_routes.py
 "$D/tun_swift" "$D/geo-tun.json" "$D/split-config.json"
 python3 tool/tun_frames.py "$D/split-config.json"
+PYTHONDONTWRITEBYTECODE=1 python3 tool/failover.py

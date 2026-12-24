@@ -7,7 +7,7 @@ extension Dashboard on _Shell {
       final h = math.max(c.maxHeight - topInset, wide ? 464.0 : 490.0);
       final footer = h < 570 ? 207.0 : (h < 690 ? 230.0 : 258.0);
       final hero = h - footer;
-      final selected = s.current;
+      final selected = s.routedNode;
       final active = s.active;
       final idleAuto = s.automatic && !active && selected != null;
       final scopeCount = idleAuto ? s.smartPool.length : 0;
@@ -30,7 +30,11 @@ extension Dashboard on _Shell {
                 ? t('در حال قطع', 'Stopping')
                 : t('در حال اتصال', 'Connecting'))
           : active
-          ? (s.verified
+          ? (s.unreachable
+                ? t('مسیرها در دسترس نیستند', 'Routes unavailable')
+                : s.onBackup
+                ? t('مسیر پشتیبان', 'Backup route')
+                : s.verified
                 ? t('مسیر تأیید شد', 'Route verified')
                 : s.session?['ms'] == -1
                 ? t('بدون پاسخ', 'Check failed')
@@ -184,7 +188,7 @@ extension Dashboard on _Shell {
                         ? t('صبر کن', 'Wait')
                         : action,
                     busy: busy,
-                    on: active && s.session?['ms'] != -1,
+                    on: active && !s.unreachable && s.session?['ms'] != -1,
                     tap: s.busy == 'smart' && !active
                         ? s.cancelTests
                         : s.working
@@ -308,6 +312,23 @@ extension Dashboard on _Shell {
                                           ? t(
                                               'لینک اشتراک، کانفیگ یا تصویر QR',
                                               'Subscription, profile or QR image',
+                                            )
+                                          : active &&
+                                                s.failover &&
+                                                s.session?['smart'] == true
+                                          ? t(
+                                              'پشتیبان آماده  •  ' +
+                                                  (s
+                                                              .session?['standbys']
+                                                              ?.length ??
+                                                          0)
+                                                      .toString(),
+                                              'Ready backups  •  ' +
+                                                  (s
+                                                              .session?['standbys']
+                                                              ?.length ??
+                                                          0)
+                                                      .toString(),
                                             )
                                           : '\u2066${s.subtitle(selected)}\u2069',
                                       12,

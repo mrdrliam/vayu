@@ -437,7 +437,72 @@ Json runtimeConfig(Json o, int metrics, bool tun, {bool directIran = false}) {
   };
 }
 
-Future<List<int>> totals(int port) async {
+// All rules specific to Iran must precede the catch-all. Never fall
+// back to freedom when every relay fails.
+void configureFailover(Json cfg, List<Json> backups) {
+  if (backups.isEmpty) return;
+  final tags = ['proxy', 'spare1', 'spare2'].take(1 + backups.length).toList();
+  for (int i = 1; i < tags.length; i++) {
+    (cfg['outbounds'] as List).add(<String, dynamic>{
+      ...backups[i - 1],
+      'tag': tags[i],
+    });
+  }
+  cfg['observatory'] = {
+    'subjectSelector': tags,
+    'probeURL': 'https://cp.cloudflare.com/generate_204',
+    'probeInterval': '45s',
+    'enableConcurrency': true,
+  };
+  final routing = cfg['routing'] as Json? ?? {};
+  cfg['routing'] = {
+    ...routing,
+    'rules': [
+      ...?routing['rules'] as List?,
+      {
+        'type': 'field',
+        'inboundTag': ['in', 'health0', 'health1'],
+        'balancerTag': 'smart',
+      },
+    ],
+    'balancers': [
+      {
+        'tag': 'smart',
+        'selector': tags,
+        'fallbackTag': 'proxy',
+        'strategy': {
+          'type': 'leastload',
+          'settings': {
+            'expected': 1,
+            'costs': [
+              {'match': 'spare1', 'value': 4096},
+              {'match': 'spare2', 'value': 65536},
+            ],
+          },
+        },
+      },
+    ],
+  };
+}
+
+// Mirror leastload's delay * sqrt(cost) to show the preferred route for
+// new flows. Existing TCP sessions can still use the previous outbound.
+int preferredRelay(Json statuses, int count) {
+  var selected = -1;
+  num cost = double.infinity;
+  for (int i = 0; i < count && i < 3; i++) {
+    final status = statuses[['proxy', 'spare1', 'spare2'][i]];
+    if (status?['alive'] != true) continue;
+    final value = (status['delay'] as num? ?? 0) * [1, 64, 256][i];
+    if (value < cost) {
+      selected = i;
+      cost = value;
+    }
+  }
+  return selected;
+}
+
+Future<List<int>> totals(int port, {void Function(Json)? observed}) async {
   final client = HttpClient()
     ..connectionTimeout = const Duration(milliseconds: 700)
     ..findProxy = (_) => 'DIRECT';
@@ -447,9 +512,12 @@ Future<List<int>> totals(int port) async {
     );
     r.followRedirects = false;
     final res = await r.close();
-    final v = jsonDecode(
+    final doc = jsonDecode(
       await utf8.decoder.bind(res).join().timeout(const Duration(seconds: 2)),
-    )['stats']['inbound']['in'];
+    );
+    final statuses = doc['observatory'];
+    if (statuses is Json && statuses.isNotEmpty) observed?.call(statuses);
+    final v = doc['stats']['inbound']['in'];
     return [v['downlink'] as int, v['uplink'] as int];
   } finally {
     client.close(force: true);

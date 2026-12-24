@@ -3,7 +3,7 @@ package dev.vayulink.vayu
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.net.VpnService
+import android.net.*
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -67,9 +67,19 @@ internal class Vault(context: Context) {
 
 class MainActivity : FlutterActivity() {
     private var bridge: MethodChannel? = null
+    private val listener = object : ConnectivityManager.NetworkCallback() {
+        private fun changed() = runOnUiThread { bridge?.invokeMethod("networkChanged", null) }
+        override fun onAvailable(network: Network) = changed()
+        override fun onLost(network: Network) = changed()
+    }
+    override fun onResume() {
+        super.onResume()
+        if (QuickActivity.requested.get()) bridge?.invokeMethod("quick", null)
+    }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         bridge?.let { RefreshJob.detach(it) }
+        runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(listener) }
         bridge = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -100,11 +110,32 @@ class MainActivity : FlutterActivity() {
         val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "vayu/native")
         bridge = channel
         RefreshJob.attach(channel)
+        refreshControls()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java).registerNetworkCallback(
+                NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), listener
+            )
+        }
         channel.setMethodCallHandler {
             call,
             result ->
             val arg = call.arguments as? String ?: ""
             when (call.method) {
+                "takeQuick" -> result.success(QuickActivity.requested.getAndSet(false))
+                "network" -> result.success(networkKind())
+                "notifications" -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 740)
+                    } else {
+                        startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                    }
+                    result.success(null)
+                }
+                "updateDir" -> result.success(updates.path)
+                "install" -> result.success(runCatching { installRelease(arg) }.getOrDefault("invalid"))
                 "start" -> {
                     if (
                         request != null ||

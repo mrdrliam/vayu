@@ -449,6 +449,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Settings'), findsWidgets);
         expect(find.text('Direct access to Iran'), findsOneWidget);
+        final updates = find.text('Vayu updates');
+        await tester.scrollUntilVisible(
+          updates,
+          220,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        await capture(tester, 'updates$name');
         await tester.tap(find.text('Servers').first);
         await tester.pumpAndSettle();
         await capture(tester, 'english$name');

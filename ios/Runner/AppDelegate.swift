@@ -1,4 +1,5 @@
 import Flutter
+import Network
 import PhotosUI
 import UIKit
 
@@ -7,6 +8,12 @@ import UIKit
 class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate
 {
   private let queue = DispatchQueue(label: "dev.vayulink.core")
+  private let path = NWPathMonitor()
+  private var quick = false
+  func requestQuick() {
+    quick = true
+    channel?.invokeMethod("quick", arguments: nil)
+  }
   private let vpn = VPNController()
   private var local: String?
   private var pickReply: FlutterResult?
@@ -17,6 +24,7 @@ class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerVi
     let bridge = FlutterMethodChannel(
       name: "vayu/native",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    path.start(queue: queue)
     channel = bridge
     bridge.setMethodCallHandler { [weak self] method, reply in
       self?.handle(method, reply)
@@ -26,6 +34,14 @@ class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerVi
   private func handle(_ method: FlutterMethodCall, _ reply: @escaping FlutterResult) {
     let arg = method.arguments as? String ?? ""
     switch method.method {
+    case "network":
+      let current = path.currentPath
+      reply(
+        current.usesInterfaceType(.wifi)
+          ? "wifi" : current.usesInterfaceType(.cellular) ? "mobile" : "wired")
+    case "takeQuick":
+      reply(quick)
+      quick = false
     case "private": reply(nil)
     case "pick":
       guard pickReply == nil,

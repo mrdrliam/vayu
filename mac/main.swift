@@ -2,10 +2,56 @@ import Cocoa
 import CryptoKit
 import FlutterMacOS
 import Security
+import ServiceManagement
+import SystemConfiguration
 import UniformTypeIdentifiers
 
 final class App: FlutterAppDelegate {
   var window: NSWindow!
+  private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  private var quick = false
+  private var awakeSession = false
+  @objc func reveal() {
+    NSApp.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+  }
+  @objc func toggle() {
+    reveal()
+    quick = true
+    bridge.invokeMethod("quick", arguments: nil)
+  }
+  @objc func wake() {
+    if awakeSession { bridge.invokeMethod("wake", arguments: nil) }
+    awakeSession = false
+  }
+  @objc func sleepNow() {
+    awakeSession = worker.sync { session != nil }
+    if awakeSession { bridge.invokeMethod("sleep", arguments: nil) }
+  }
+  private func showStatus(_ state: ObjectMap) {
+    let active = state["active"] as? Bool == true
+    let fa = state["fa"] as? Bool == true
+    let menu = NSMenu()
+    statusItem.button?.image = NSImage(
+      systemSymbolName: active ? "checkmark.shield.fill" : "shield",
+      accessibilityDescription: "Vayu")
+    statusItem.button?.imagePosition = .imageLeading
+    let speed =
+      "↓ " + (state["down"] as? String ?? "—") + "/s   ↑ " + (state["up"] as? String ?? "—") + "/s"
+    statusItem.button?.title = active ? " " + (state["down"] as? String ?? "—") + "/s" : ""
+    statusItem.button?.toolTip = active ? "Vayu  " + speed : "Vayu"
+    if active { menu.addItem(withTitle: speed, action: nil, keyEquivalent: "") }
+    let label = active ? (fa ? "قطع اتصال" : "Disconnect") : (fa ? "اتصال" : "Connect")
+    menu.addItem(withTitle: label, action: #selector(toggle), keyEquivalent: "").target = self
+    menu.addItem(
+      withTitle: fa ? "نمایش وایو" : "Show Vayu", action: #selector(reveal), keyEquivalent: ""
+    ).target = self
+    menu.addItem(.separator())
+    menu.addItem(
+      withTitle: fa ? "خروج" : "Quit Vayu", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    statusItem.menu = menu
+  }
   let proxy = SystemProxy()
   let tunnel = MacTunnel()
   func stopCore() {
@@ -30,6 +76,7 @@ final class App: FlutterAppDelegate {
       contentRect: NSRect(x: 0, y: 0, width: 1152, height: 760),
       styleMask: [.titled, .resizable, .closable, .miniaturizable, .fullSizeContentView],
       backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
     window.title = "Vayu"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
@@ -45,6 +92,45 @@ final class App: FlutterAppDelegate {
     mainFlutterWindow = window
     bridge = FlutterMethodChannel(name: "vayu/native", binaryMessenger: vc.engine.binaryMessenger)
     bridge.setMethodCallHandler { [weak self] c, reply in
+      switch c.method {
+      case "install":
+        guard let self, self.worker.sync(execute: { self.session == nil }),
+          let request = c.arguments as? ObjectMap
+        else {
+          reply("invalid")
+          return
+        }
+        MacUpdate.install(request) { success in reply(success ? "opened" : "invalid") }
+        return
+      case "status":
+        self?.showStatus(c.arguments as? ObjectMap ?? [:])
+        reply(nil)
+        return
+      case "takeQuick":
+        let state = self?.quick == true
+        self?.quick = false
+        reply(state)
+        return
+      case "network":
+        let name = MacTunnel.uplink()
+        let devices = SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] ?? []
+        let device = devices.first { SCNetworkInterfaceGetBSDName($0) as String? == name }
+        let kind = device.flatMap { SCNetworkInterfaceGetInterfaceType($0) as String? }
+        reply(
+          name == nil
+            ? nil : (kind == kSCNetworkInterfaceTypeIEEE80211 as String ? "wifi" : "wired"))
+        return
+      case "login":
+        do {
+          let service = SMAppService.mainApp
+          if let enable = c.arguments as? Bool {
+            if enable { try service.register() } else { try service.unregister() }
+          }
+          reply(service.status == .enabled)
+        } catch { reply(FlutterError(code: "login", message: nil, details: nil)) }
+        return
+      default: break
+      }
       if c.method == "drag" {
         if let e = NSApp.currentEvent { self?.window.performDrag(with: e) }
         reply(nil)
@@ -158,13 +244,30 @@ final class App: FlutterAppDelegate {
         ("Paste", #selector(NSText.paste(_:)), "v"),
         ("Select All", #selector(NSText.selectAll(_:)), "a"),
       ])
+    let shortcut = NSMenuItem(
+      title: "Connect / Disconnect", action: #selector(toggle), keyEquivalent: "v")
+    shortcut.keyEquivalentModifierMask = [.command, .shift]
+    shortcut.target = self
+    menu.items.first?.submenu?.insertItem(shortcut, at: 0)
     NSApp.mainMenu = menu
+    showStatus([:])
+    let center = NSWorkspace.shared.notificationCenter
+    center.addObserver(
+      self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+    center.addObserver(
+      self, selector: #selector(sleepNow), name: NSWorkspace.willSleepNotification, object: nil)
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     super.applicationDidFinishLaunching(note)
   }
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    true
+    false
+  }
+  override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool)
+    -> Bool
+  {
+    reveal()
+    return true
   }
 }
 let app = NSApplication.shared

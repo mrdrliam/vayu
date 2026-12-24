@@ -16,17 +16,25 @@ extension Maintenance on Vayu {
 
   Future<void> _resume() async {
     _idleSamples = 0;
+    if (!working) await refreshNetwork();
     if (active) await tick();
+    if (_resumeNetwork && !disposed) {
+      _resumeNetwork = false;
+      await networkChanged(false);
+    }
     if (_visible && !disposed) {
       if (!active && ranking.history.isNotEmpty) update();
+      unawaited(checkVersion());
       await checkAuto();
     }
   }
 
   void _timers() {
     if (!_visible || disposed) {
-      _statsTimer?.cancel();
-      _statsTimer = null;
+      if (host != AppHost.macOS || !active || disposed) {
+        _statsTimer?.cancel();
+        _statsTimer = null;
+      }
       _feedTimer?.cancel();
       _feedTimer = null;
       _ageTimer?.cancel();
@@ -175,7 +183,7 @@ extension Maintenance on Vayu {
         pool.where((n) => ranking.of(n)?.good == true).take(2).length >= 2)
       return;
     final picks = ranking
-        .plan(pool, data['winner'])
+        .plan(pool, ranking.winner(data))
         .where((n) => ranking.of(n)?.fresh != true)
         .take(3)
         .toList();
@@ -248,6 +256,13 @@ extension Maintenance on Vayu {
     );
     // Keep an active connection's identity until it disconnects.
     if (active && !stillPresent) return;
+    if (session?['standbys'] != null) {
+      final remaining = {
+        for (final g in out)
+          for (final Json n in g['nodes']) nodeId(n),
+      };
+      if (!(session!['standbys'] as List).every(remaining.contains)) return;
+    }
     final incoming = (next['nodes'] as List).cast<Json>();
     await commit({
       'groups': out,

@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>UIApplicationShortcutItems</key>
+	<array><dict>
+		<key>UIApplicationShortcutItemType</key><string>vayu.toggle</string>
+		<key>UIApplicationShortcutItemTitle</key><string>Connect / Disconnect</string>
+		<key>UIApplicationShortcutItemIconSymbolName</key><string>power</string>
+	</dict></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

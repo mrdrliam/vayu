@@ -280,7 +280,7 @@ extension ServerList on _Shell {
 
   Widget server(Json o) {
     final selected =
-        (!s.automatic || s.active) && nodeId(o) == nodeId(s.current!);
+        (!s.automatic || s.active) && nodeId(o) == nodeId(s.routedNode!);
     final ping = s.ranking.of(o)?.delay;
     final chosen = selected ? peach : edge;
     final label = title(

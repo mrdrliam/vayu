@@ -4,13 +4,18 @@ extension ConnectionModes on _Shell {
   Future<void> selectApps() async {
     try {
       final apps = await platform.invokeListMethod('apps') ?? [];
-      final excluded = Set<String>.from(s.data['excluded'] ?? []);
+      var only = s.data['onlyApps'] == true;
+      final sets = {
+        for (final key in ['excluded', 'included'])
+          key: Set<String>.from(s.data[key] ?? []),
+      };
       var search = '';
       if (!mounted) return;
       final saved = await showDialog<bool>(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, refresh) {
+            final excluded = sets[only ? 'included' : 'excluded']!;
             final matches = apps
                 .where(
                   (a) =>
@@ -25,15 +30,27 @@ extension ConnectionModes on _Shell {
                 child: Column(
                   children: [
                     Text(
-                      t('برنامه‌های خارج از VPN', 'Bypass VPN'),
+                      t('مسیریابی برنامه‌ها', 'App routing'),
                       style: style(19, ink, FontWeight.w700),
                     ),
-                    gap,
-                    Text(
-                      t(
-                        'برنامه‌های انتخاب‌شده مستقیماً از اینترنت استفاده می‌کنند.',
-                        'Selected apps will use the network directly.',
+                    SwitchListTile(
+                      value: only,
+                      onChanged: (v) => refresh(() => only = v),
+                      title: Text(
+                        t('فقط برنامه‌های انتخابی', 'Only selected apps'),
+                        style: style(14),
                       ),
+                    ),
+                    Text(
+                      only
+                          ? t(
+                              'فقط برنامه‌های انتخاب‌شده از VPN استفاده می‌کنند. حداقل یکی را انتخاب کن.',
+                              'Only selected apps use the VPN. Choose at least one app.',
+                            )
+                          : t(
+                              'برنامه‌های انتخاب‌شده مستقیماً از اینترنت استفاده می‌کنند.',
+                              'Selected apps will use the network directly.',
+                            ),
                       style: style(13, pale),
                     ),
                     gap,
@@ -70,11 +87,12 @@ extension ConnectionModes on _Shell {
                           child: Text(t('انصراف', 'Cancel')),
                         ),
                         const Spacer(),
-                        primary(
-                          t('ذخیره', 'Save'),
-                          L.check,
-                          () => Navigator.pop(ctx, true),
-                        ),
+                        primary(t('ذخیره', 'Save'), L.check, () {
+                          if (only &&
+                              !apps.any((a) => excluded.contains(a['id'])))
+                            return;
+                          Navigator.pop(ctx, true);
+                        }),
                       ],
                     ),
                   ],
@@ -84,7 +102,11 @@ extension ConnectionModes on _Shell {
           },
         ),
       );
-      if (saved == true) await s.option({'excluded': excluded.toList()});
+      if (saved == true)
+        await s.option({
+          'onlyApps': only,
+          for (final item in sets.entries) item.key: item.value.toList(),
+        });
     } catch (e) {
       if (mounted) toast(s.err(e));
     }

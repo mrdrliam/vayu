@@ -81,6 +81,23 @@ let helperDigest = ""
     let hosts = (prepared["dns"] as! ObjectMap)["hosts"] as! [String: [String]]
     precondition(hosts["full:localhost"]?.isEmpty == false)
     print("PASS relay bootstrap, outbound interface, original transport and TLS settings")
+    var multi = cfg
+    var relays = cfg["outbounds"] as! [ObjectMap]
+    var alternate = relays[0]
+    alternate["tag"] = "spare1"
+    relays.append(["tag": "direct-ir", "protocol": "freedom"])
+    relays.append(alternate)
+    multi["outbounds"] = relays
+    multi["routing"] = ["balancers": [["tag": "smart"]]]
+    let balanced = try MacTunnel.prepared(multi, uplink: "lo0", resolver: "auto")
+    let route = balanced["routing"] as! ObjectMap
+    precondition(route["balancers"] != nil)
+    precondition((route["rules"] as! [ObjectMap]).first?["balancerTag"] as? String == "smart")
+    for out in (balanced["outbounds"] as! [ObjectMap]).prefix(3) {
+      let stream = out["streamSettings"] as! ObjectMap
+      precondition((stream["sockopt"] as! ObjectMap)["interface"] as? String == "lo0")
+    }
+    print("PASS standby interface pinning and balanced DNS")
     let cf = "https://1.1.1.1/dns-query"
     let google = "https://8.8.8.8/dns-query"
     for (mode, expected) in [
