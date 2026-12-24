@@ -1,13 +1,14 @@
 import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:vayu/engine.dart';
+import 'package:vayu/platform/host.dart';
 import 'package:vayu/store.dart';
 
 // QA entry point. Uses only synthetic profiles and the local fixtures.
 // Does not load or persist any preferences or change the system proxy.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = Vayu(android: false);
+  final store = Vayu(host: AppHost.macOS);
   try {
     final parsed = await parseNodes(
       'vless://11111111-1111-4111-8111-111111111111@127.0.0.1:19890?security=none&type=tcp#Local',

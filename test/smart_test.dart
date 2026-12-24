@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vayu/engine.dart';
 import 'package:vayu/health.dart';
+import 'package:vayu/platform/host.dart';
 import 'package:vayu/store.dart';
 
 Json example(int i) => {
@@ -47,7 +48,7 @@ class Simulated extends HealthCheck {
 class MemoryStore extends Vayu {
   final Simulated simulated;
   int imports = 0;
-  MemoryStore(this.simulated) : super(android: false);
+  MemoryStore(this.simulated) : super(host: AppHost.macOS);
   @override
   HealthCheck newCheck() => simulated;
   @override

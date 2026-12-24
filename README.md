@@ -1,8 +1,10 @@
 # Vayu
 
-[راهنمای فارسی](Guide-fa.md) · [Desktop builds](../../actions/workflows/desktop.yml) · [Third-party notices](licenses/)
+[راهنمای فارسی](Guide-fa.md) · [Desktop builds](https://github.com/mrdrliam/vayu/actions/workflows/desktop.yml) · [Third-party notices](licenses/)
 
 Vayu is a Persian-first Flutter client for Xray with English support. It imports subscriptions and individual profiles, measures HTTPS reachability through the selected outbounds, and can try alternative routes when the first connection fails.
+
+![Vayu desktop with sample profiles](docs/desktop.png)
 
 ## Platforms in 0.4.0
 
@@ -70,7 +72,7 @@ flutter build apk --release --target-platform android-arm64
 | Windows | `python tool/native.py windows` | `flutter build windows --release` | `build/windows/x64/runner/Release` |
 | Linux | `python3 tool/native.py linux` | `flutter build linux --release` | `build/linux/x64/release/bundle` |
 
-Keep the entire Windows or Linux bundle together. On Ubuntu install clang, cmake, ninja-build, pkg-config, libgtk-3-dev and libsecret-1-dev. Windows requires Visual Studio with Desktop development with C++. Android uses SDK 36, NDK 28.2.13676358 and Java 17 or later. Apple builds require Xcode. For iOS deployment open `ios/Runner.xcworkspace` to configure signing. Mac builds use the Swift host under `mac/` and a custom script.
+For prebuilt desktop bundles, open [Desktop builds](https://github.com/mrdrliam/vayu/actions/workflows/desktop.yml), select a successful run and download the Windows or Linux artifact while signed in to GitHub. Extract the artifact and the archive inside it. Keep the entire Windows or Linux bundle together. On Ubuntu install clang, cmake, ninja-build, pkg-config, libgtk-3-dev and libsecret-1-dev. Windows requires Visual Studio with Desktop development with C++. Android uses SDK 36, NDK 28.2.13676358 and Java 17 or later. Apple builds require Xcode. For iOS deployment open `ios/Runner.xcworkspace` to configure signing. Mac builds use the Swift host under `mac/` and a custom script.
 
 ## Code map
 
@@ -82,7 +84,7 @@ Keep the entire Windows or Linux bundle together. On Ubuntu install clang, cmake
 
 ## Reproducing verification
 
-On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 21 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
+On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 26 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
 
 For the desktop smoke test run `python3 tool/fixture.py` after verification in a separate terminal. In this directory run `bash mac/build.sh --loopback` then `build/LoopCheck.app/Contents/MacOS/Vayu`. Close other local proxies on 10808 first. The fixture accepts only a test request to the documentation address 192.0.2.1 port 19892 and routes it to a fixed local HTTP response. Stop the fixture with Ctrl+C. These tests use no provider accounts.
 
@@ -90,7 +92,7 @@ For the desktop smoke test run `python3 tool/fixture.py` after verification in a
 
 Some live checks below refer to the earlier Android and macOS builds. They do not establish results on the new hosts.
 
-- 21 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
+- 26 Flutter tests passed with the native probe, local HTTPS feed fixture and four layout sizes. Coverage includes feed migration and removal, scope retention, cancellation, ranking, simulated failed activations and retries, QR round trip, mixed imports and rejected updates.
 - Android API 29 ARM64 emulator with a 9,500-byte fixed payload verified on HTTP proxy, SOCKS5, TUN and Proxy again. Verified port closure, persisted selection, install and upgrade, stored profile recovery, VPN denial and retry, repeated connection, live transfer through the VLESS TUN, app exclusion selection and disconnect.
 - macOS ARM64 app launch and visual check on 0.2.0 and rendered UI tests on 0.3.0. The isolated native Flutter integration test transferred a known 9,500-byte response through both SOCKS5 and HTTP on the local listener and a local VLESS server. It checked counters and shutdown. A separate local libXray-to-libXray test verified VMess traffic.
 - Protocol compatibility checks for REALITY with Vision, XHTTP, gRPC, WireGuard and HTTP outbounds cover core configuration acceptance. Public server tests used the available feed, with no exhaustive protocol matrix. Privileged creation and removal of a real Mac utun and live system routes, system-wide macOS proxy changes, a physical phone, store review, independent security audit and extensive network transitions remain untested.

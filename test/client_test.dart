@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vayu/main.dart';
+import 'package:vayu/platform/host.dart';
 import 'package:vayu/store.dart';
 import 'package:vayu/engine.dart';
 
@@ -190,7 +191,8 @@ void main() {
         tester.view.physicalSize = size;
         addTearDown(tester.view.reset);
         final mobile = size.width < 880;
-        final state = Vayu(android: mobile)..loaded = true;
+        final state = Vayu(host: mobile ? AppHost.android : AppHost.macOS)
+          ..loaded = true;
         final dispatcher =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
         dispatcher.setMockMethodCallHandler(platform, (c) async => '');

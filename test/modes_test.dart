@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vayu/engine.dart';
+import 'package:vayu/platform/host.dart';
 import 'package:vayu/store.dart';
 
 void main() {
@@ -8,21 +9,22 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final calls = <Json>[];
-  Vayu example(bool mobile) => Vayu(android: mobile)
-    ..data['system'] = true
-    ..data['excluded'] = ['dev.test.app']
-    ..data['groups'] = [
-      {
-        'id': 'test',
-        'nodes': <Json>[
+  Vayu example(bool mobile) =>
+      Vayu(host: mobile ? AppHost.android : AppHost.macOS)
+        ..data['system'] = true
+        ..data['excluded'] = ['dev.test.app']
+        ..data['groups'] = [
           {
-            'protocol': 'trojan',
-            'settings': {'address': 'test.example', 'port': 443},
-            'streamSettings': {'security': 'tls'},
+            'id': 'test',
+            'nodes': <Json>[
+              {
+                'protocol': 'trojan',
+                'settings': {'address': 'test.example', 'port': 443},
+                'streamSettings': {'security': 'tls'},
+              },
+            ],
           },
-        ],
-      },
-    ];
+        ];
   setUp(() {
     calls.clear();
     messenger.setMockMethodCallHandler(platform, (method) async {

@@ -1,13 +1,16 @@
-import Flutter
+import Foundation
 import Testing
-import UIKit
 
 struct RunnerTests {
-
-  func testExample() {
-    // If you add code to the Runner application, consider adding tests here.
-    // See https://developer.apple.com/xcode/swift-testing/ for more information about using
-    // Swift Testing.
+  @Test func packetExtensionIsEmbedded() throws {
+    let plugins = try #require(Bundle.main.builtInPlugInsURL)
+    let tunnel = try #require(Bundle(url: plugins.appendingPathComponent("PacketTunnel.appex")))
+    let appID = try #require(Bundle.main.bundleIdentifier)
+    #expect(tunnel.bundleIdentifier == appID + ".PacketTunnel")
+    let metadata = try #require(tunnel.infoDictionary?["NSExtension"] as? [String: String])
+    #expect(metadata["NSExtensionPointIdentifier"] == "com.apple.networkextension.packet-tunnel")
+    #expect(
+      tunnel.infoDictionary?["CFBundleVersion"] as? String == Bundle.main.infoDictionary?[
+        "CFBundleVersion"] as? String)
   }
-
 }

@@ -17,6 +17,7 @@ class CoreWorker {
       Platform.resolvedExecutable,
     ).parent.uri.resolve(Platform.isWindows ? 'vayu-core.exe' : 'vayu-core');
     final child = await Process.start(path.toFilePath(), const []);
+    child.stdin.encoding = utf8;
     unawaited(child.stderr.drain<void>());
     final lines = child.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
@@ -72,7 +73,11 @@ Map<String, dynamic> desktopConfig(
       'name': windows ? 'Vayu' : 'vayu0',
       'mtu': 1500,
       'gateway': ['198.18.77.1/30', 'fd76:6179:7500::1/64'],
-      'autoSystemRoutingTable': ['0.0.0.0/0', '::/0'],
+      // A Linux default route can have a lower metric than Xray's. Split
+      // the prefixes so the OS keeps the existing defaults for the uplink.
+      'autoSystemRoutingTable': windows
+          ? ['0.0.0.0/0', '::/0']
+          : ['0.0.0.0/1', '128.0.0.0/1', '::/1', '8000::/1'],
       'autoOutboundsInterface': 'auto',
       if (windows) 'dns': [resolver],
     };
@@ -97,7 +102,8 @@ class DesktopChannel extends MethodChannel {
     await previous;
     try {
       return (await _dispatch(method, arguments)) as T?;
-    } on PlatformException {
+    } on PlatformException catch (error) {
+      if (error.code == 'core') await _reset();
       rethrow;
     } catch (_) {
       await _reset();

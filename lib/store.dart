@@ -45,14 +45,7 @@ class Vayu extends ChangeNotifier {
   Timer? timer;
   final AppHost host;
   bool get mobile => host.mobile;
-  Vayu({AppHost? host, bool? android})
-    : host =
-          host ??
-          (android == null
-              ? AppHost.detect()
-              : android
-              ? AppHost.android
-              : AppHost.macOS);
+  Vayu({AppHost? host}) : host = host ?? AppHost.detect();
   final Ranking ranking = Ranking();
   HealthCheck? _checks;
   Completer<void>? _sweep;

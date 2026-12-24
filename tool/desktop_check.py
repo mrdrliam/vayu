@@ -19,13 +19,23 @@ class Response(http.server.BaseHTTPRequestHandler):
         self.wfile.write(BODY)
 
 
+def receive(sock, size):
+    data = bytearray()
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+        if not chunk:
+            raise EOFError("Proxy closed the connection during the handshake")
+        data.extend(chunk)
+    return bytes(data)
+
+
 def exchange(proxy, port, socks):
     with socket.create_connection(("127.0.0.1", proxy), 6) as s:
         if socks:
             s.sendall(b"\x05\x01\x00")
-            assert s.recv(2, socket.MSG_WAITALL) == b"\x05\x00"
+            assert receive(s, 2) == b"\x05\x00"
             s.sendall(b"\x05\x01\x00\x01\x7f\x00\x00\x01" + struct.pack("!H", port))
-            response = s.recv(10, socket.MSG_WAITALL)
+            response = receive(s, 10)
             assert response[1] == 0, response
             path = "/"
         else:
