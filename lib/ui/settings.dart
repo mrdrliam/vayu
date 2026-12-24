@@ -210,6 +210,40 @@ extension Preferences on _Shell {
               ),
             ),
         ]),
+        group(t('مسیریابی', 'Routing'), [
+          row(
+            L.globe,
+            t('عبور مستقیم ایران', 'Direct access to Iran'),
+            Switch(
+              key: const ValueKey('direct-iran'),
+              value: s.directIran,
+              onChanged: s.active || s.working
+                  ? null
+                  : (v) => s.option({'directIran': v}),
+            ),
+          ),
+          Text(
+            t(
+              'دامنه‌های ایرانی در GeoSite و IPهای ایران در GeoIP مستقیم وصل می‌شوند و IP واقعی‌ات را می‌بینند. بقیهٔ ترافیک وایو از سرور انتخابی می‌گذرد.',
+              'Iranian domains in GeoSite and Iranian IPs in GeoIP connect directly and can see your real IP. Other Vayu traffic uses the selected server.',
+            ),
+            style: style(13, pale),
+          ),
+          gap,
+          Text(
+            s.active
+                ? t(
+                    'برای تغییر مسیر، اتصال را قطع کن.',
+                    'Disconnect to change routing.',
+                  )
+                : t(
+                    'شامل ‎.ir و ‎.ایران، در هر دو حالت TUN و Proxy',
+                    'Includes .ir and .ایران in TUN and Proxy',
+                  ),
+            style: style(12, s.directIran ? peach : pale),
+          ),
+          gap,
+        ]),
         group(t('اشتراک', 'Subscriptions'), [
           row(
             L.refreshCw,
@@ -301,7 +335,7 @@ extension Preferences on _Shell {
               ),
             ),
           ),
-          row(L.info, 'Vayu  0.5.2', txt('Xray 26.12.22', 12, pale)),
+          row(L.info, 'Vayu  0.6.0', txt('Xray 26.12.22', 12, pale)),
         ]),
       ],
     );

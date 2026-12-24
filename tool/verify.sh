@@ -17,3 +17,6 @@ umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config tool/local-cert.cnf -keyout "$D/tls-test.key" -out "$D/tls-test.crt" 2>"$D/cert.log"
 trap 'rm -f "$D/tls-test.key"' EXIT
 VAYU_TLS_TEST="$D" VAYU_PROBE="$D/probe" VAYU_SHOTS="$D" flutter test --no-pub -r expanded
+PYTHONDONTWRITEBYTECODE=1 python3 tool/geo_routes.py
+"$D/tun_swift" "$D/geo-tun.json" "$D/split-config.json"
+python3 tool/tun_frames.py "$D/split-config.json"

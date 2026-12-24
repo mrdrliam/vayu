@@ -69,6 +69,7 @@ class LocalProxy : Service() {
                 check(Tunnel.active == null && active == null)
                 val req = JSONObject(arg)
                 val cfg = req.getJSONObject("config")
+                prepareGeoAssets(cfg)
                 val listeners = cfg.getJSONArray("inbounds")
                 val primary = listeners.getJSONObject(0)
                 require(primary.getString("protocol") == "socks" && primary.getInt("port") == 10808)

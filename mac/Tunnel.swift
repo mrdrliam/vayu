@@ -95,7 +95,9 @@ final class MacTunnel {
   // Resolve only the relay, before installing routes. Keep the name in the
   // actual outbound so the original SNI, Host and certificate checks survive.
   static func prepared(_ config: ObjectMap, uplink: String, resolver: String) throws -> ObjectMap {
-    guard var outputs = config["outbounds"] as? [ObjectMap], outputs.count == 1,
+    guard var outputs = config["outbounds"] as? [ObjectMap],
+      outputs.count == 1 || (outputs.count == 2 && outputs[1]["tag"] as? String == "direct-ir"
+        && outputs[1]["protocol"] as? String == "freedom"),
       let relay = outputs[0]["tag"] as? String,
       let settings = outputs[0]["settings"] as? ObjectMap,
       let incoming = config["inbounds"] as? [ObjectMap],
@@ -148,6 +150,11 @@ final class MacTunnel {
     if !hosts.isEmpty { sock["domainStrategy"] = "ForceIP" }
     stream["sockopt"] = sock
     outputs[0]["streamSettings"] = stream
+    if outputs.count == 2 {
+      // A direct socket must leave on the physical uplink, or the split
+      // routes will feed it straight back into this same TUN.
+      outputs[1]["streamSettings"] = ["sockopt": ["interface": uplink]]
+    }
     if resolver == "original" {
       if !hosts.isEmpty { cfg["dns"] = ["hosts": hosts, "servers": ["localhost"]] }
     } else {
@@ -174,7 +181,9 @@ final class MacTunnel {
         ["type": "field", "inboundTag": [tunnel], "port": "53", "network": "tcp,udp",
          "outboundTag": "vayu-resolver"],
       ]
-      cfg["routing"] = ["domainStrategy": "AsIs", "rules": rules] as ObjectMap
+      let routing = cfg["routing"] as? ObjectMap
+      let userRules = routing?["rules"] as? [ObjectMap] ?? []
+      cfg["routing"] = ["domainStrategy": "AsIs", "rules": rules + userRules] as ObjectMap
     }
     cfg["outbounds"] = outputs
     return cfg

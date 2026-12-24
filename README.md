@@ -6,7 +6,7 @@ Vayu is a Persian-first Flutter client for Xray with English support. It imports
 
 ![Vayu desktop with sample profiles](docs/desktop.png)
 
-## Platforms in 0.5
+## Platforms in 0.6
 
 | Target | Proxy | TUN | Verification |
 | --- | --- | --- | --- |
@@ -42,6 +42,14 @@ Choose TUN or Proxy on Home or in Settings before connecting. Disconnect before 
 - Use the Subscriptions tab for an optional Authorization header. HTTPS only, same-origin redirects, 2 MiB maximum body and up to 1,500 candidates. An empty or invalid update preserves the previous feed. Valid rows in a partial update replace the old group. Usage and expiry require the provider's Subscription-Userinfo header. Manual group changes require disconnecting. Automatic checks never restart a connection.
 - Android and Apple storage use AES-GCM with Android Keystore or Keychain. Do not lose the local key. Copying a profile places secrets on the system clipboard. Metrics are sampled locally via an ephemeral loopback port. Other local processes may reach the local proxy and metrics. No analytics, cloud sync or browsing history. The encrypted store includes recent probe timings, result status, selection scope and node identifiers. The upstream server, subscription provider and DNS service can see connection data.
 - The client's UI is Flutter with Material UI, Lucide, Manrope and Vazirmatn. The landscape was made using the built-in imagegen tool. The generation text is in assets/illustration-prompt.txt.
+
+## Direct access to Iran
+
+While disconnected, open Settings → Routing and turn on **Direct access to Iran**. The switch is off by default and persisted in local preferences. A direct destination sees the user's public IP. In Proxy mode only applications configured to use Vayu enter these rules.
+
+The selected server remains the default outbound. Xray checks only the main inbound against `geosite:ir` and `geoip:ir`. HTTP, TLS and QUIC hostname detection is used only for routing. The original destination is kept. AsIs avoids resolving every unlisted hostname locally. Only visible domains and known destination IPs can match. Shared networks, hidden names and registration changes can produce incomplete or inaccurate results. Health checks remain on the selected server. On macOS, the TUN DNS rules take precedence and the direct outbound binds to the physical interface.
+
+The [bundled snapshots](licenses/SOURCES.md#iranian-routing-data) include 1,751 IPv4 and 578 IPv6 allocations plus 190 domain suffixes including .ir and .ایران. They work offline and are independent of subscriptions. To regenerate from verified upstream inputs, run `python3 tool/geo.py`. Review list changes and update the pinned digests when refreshing.
 
 ## Subscription refresh
 
@@ -105,11 +113,13 @@ The two artifacts in a run share a signing key. Without a configured signing key
 
 ## Reproducing verification
 
-On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 38 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
+On Apple Silicon run `python3 tool/native.py macos` followed by `bash tool/verify.sh` to compile the native test probe, generate a temporary local TLS fixture, run the analyzer and the 39 Flutter tests and render phone and desktop checks under build/qa. This also runs local macOS descriptor transfer, route construction, relay preparation, conflict detection and socket-pair IPv4 and IPv6 TUN packet tests. These need no administrator access. The certificate is scoped to the test process and the test key is removed at exit. A plain `flutter test` uses mocks without the native probe and skips the local TLS fixture.
 
 For the desktop smoke test run `python3 tool/fixture.py` after verification in a separate terminal. In this directory run `bash mac/build.sh --loopback` then `build/LoopCheck.app/Contents/MacOS/Vayu`. Close other local proxies on 10808 first. The fixture accepts only a test request to the documentation address 192.0.2.1 port 19892 and routes it to a fixed local HTTP response. Stop the fixture with Ctrl+C. These tests use no provider accounts.
 
 ## Verification history
+
+0.6.0 passed 39 Flutter tests. Local Xray fixtures verified the direct and proxy paths, suffix boundaries, visible HTTP host detection and health-check isolation. The macOS TUN packet tests verified the two IPv4 and IPv6 paths with real .dat files, separate loopback receivers and the existing DNS rules. No live route was changed.
 
 macOS 0.5.2 verified A and AAAA traffic using the Swift-generated routing configuration and synthetic TUN packets. An additional in-memory TUN check used the local SOCKS relay and the two built-in connectivity sites. DNS over HTTPS, certificate validation and both HTTP 204 responses succeeded without changing host routes.
 

@@ -65,6 +65,45 @@ Future<void> capture(WidgetTester t, String name) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Iran routing is optional, scoped to the primary inbound and relay-first',
+    () async {
+      final state = Vayu(host: AppHost.macOS);
+      expect(state.directIran, isFalse);
+      final node = example(0);
+      for (final tun in [true, false]) {
+        final normal = runtimeConfig(node, 51209, tun);
+        expect(normal.containsKey('routing'), isFalse);
+        expect(normal['outbounds'], hasLength(1));
+        expect(normal['inbounds'][0].containsKey('sniffing'), isFalse);
+        final cfg = runtimeConfig(node, 51209, tun, directIran: true);
+        expect(cfg['outbounds'][0]['tag'], 'proxy');
+        expect(cfg['outbounds'][1], {
+          'tag': 'direct-ir',
+          'protocol': 'freedom',
+        });
+        expect(cfg['inbounds'][0]['sniffing']['routeOnly'], isTrue);
+        final rules = cfg['routing']['rules'] as List;
+        expect(rules, hasLength(2));
+        for (final rule in rules) {
+          expect(rule['inboundTag'], ['in']);
+          expect(rule['outboundTag'], 'direct-ir');
+        }
+        expect(rules.first['domain'], ['geosite:ir']);
+        expect(rules.last['ip'], ['geoip:ir']);
+        final dir = Platform.environment['VAYU_SHOTS'];
+        if (dir != null) {
+          await File(
+            '$dir/geo-${tun ? "tun" : "proxy"}.json',
+          ).writeAsString(jsonEncode(cfg));
+        }
+      }
+      state.session = {'mode': 'proxy'};
+      await state.option({'directIran': true});
+      expect(state.directIran, isFalse);
+      state.dispose();
+    },
+  );
   test('Legacy VMess migration and parser boundaries', () async {
     final o = legacyVMess(vmess);
     expect(o['settings']['id'], id);
@@ -399,9 +438,17 @@ void main() {
         await tester.tap(find.text('تنظیمات').first);
         await tester.pumpAndSettle();
         await capture(tester, 'options$name');
+        final direct = find.byKey(const ValueKey('direct-iran'));
+        await tester.ensureVisible(find.text('مسیریابی'));
+        await tester.pumpAndSettle();
+        await tester.tap(direct);
+        await tester.pumpAndSettle();
+        expect(state.directIran, isTrue);
+        await capture(tester, 'routing$name');
         await tester.tap(find.text('EN'));
         await tester.pumpAndSettle();
         expect(find.text('Settings'), findsWidgets);
+        expect(find.text('Direct access to Iran'), findsOneWidget);
         await tester.tap(find.text('Servers').first);
         await tester.pumpAndSettle();
         await capture(tester, 'english$name');

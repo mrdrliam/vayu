@@ -68,6 +68,13 @@ Map<String, dynamic> desktopConfig(
   required String resolver,
 }) {
   final inbound = cfg['inbounds'][0];
+  if ((cfg['outbounds'] as List?)?.any((o) => o['tag'] == 'direct-ir') ==
+      true) {
+    final assets = File(
+      Platform.resolvedExecutable,
+    ).parent.uri.resolve('data/flutter_assets/assets/geo/');
+    cfg['env'] = {'xray.location.asset': assets.toFilePath()};
+  }
   if (inbound['protocol'] == 'tun') {
     inbound['settings'] = {
       'name': windows ? 'Vayu' : 'vayu0',

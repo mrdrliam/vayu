@@ -108,5 +108,28 @@ let helperDigest = ""
       try JSONSerialization.data(withJSONObject: prepared)
         .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
     }
+    if CommandLine.arguments.count == 3 {
+      let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+      var split = try JSONSerialization.jsonObject(with: raw) as! ObjectMap
+      var outs = split["outbounds"] as! [ObjectMap]
+      outs[0]["settings"] = ["address": "127.0.0.1"]
+      split["outbounds"] = outs
+      for mode in ["original", "auto"] {
+        let config = try MacTunnel.prepared(split, uplink: "lo0", resolver: mode)
+        let rules = (config["routing"] as! ObjectMap)["rules"] as! [ObjectMap]
+        let tags = rules.map { $0["outboundTag"] as! String }
+        let first = mode == "auto" ? ["proxy", "vayu-resolver"] : []
+        precondition(tags == first + ["direct-ir", "direct-ir"])
+        let direct = (config["outbounds"] as! [ObjectMap])[1]
+        let stream = direct["streamSettings"] as! ObjectMap
+        let sock = stream["sockopt"] as! ObjectMap
+        precondition(sock["interface"] as? String == "lo0")
+        if mode == "auto" {
+          try JSONSerialization.data(withJSONObject: config)
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+        }
+      }
+      print("PASS macOS TUN DNS priority, geo rule preservation and physical interface binding")
+    }
   }
 }

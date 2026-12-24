@@ -22,3 +22,9 @@ Windows and Linux use the same release of libXray. Archive digests for every tar
 ## Icon subset
 
 The Lucide glyphs and code points come from [lucide_icons_flutter 3.1.17](https://pub.dev/packages/lucide_icons_flutter/versions/3.1.17). Only the regular icons used in the UI are included. Run `python3 tool/icons.py <unpacked-package> <flutter-font-subset>` to regenerate the font and Dart constants. Both notices are in this directory.
+
+## Iranian routing data
+
+- The IPv4 and IPv6 allocations in geoip.dat come from [IPverse country-ip-blocks](https://github.com/ipverse/country-ip-blocks/tree/d1d22c2706a0a20c48e5c62f9309f3d7128682a8/country/ir), 2026-12-24, [CC0](ipverse).
+- The domain rules in geosite.dat are the CATEGORY-IR subset of [V2Fly domain-list-community](https://github.com/v2fly/domain-list-community/releases/tag/20261223125516), re-encoded as IR without other categories. The [MIT notice](domain-list-community) is bundled.
+- The [generator](../tool/geo.py) verifies the upstream SHA-256 digests before encoding the two single-country files in Xray's geodat protobuf format.

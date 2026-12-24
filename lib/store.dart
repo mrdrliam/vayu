@@ -66,6 +66,7 @@ class Vayu extends ChangeNotifier {
 
   final AppHost host;
   bool get mobile => host.mobile;
+  bool get directIran => data['directIran'] == true;
   String get macDns => switch (data['macDns']) {
     '1.1.1.1' || '8.8.8.8' || 'original' => data['macDns'] as String,
     _ => 'auto',
@@ -358,7 +359,7 @@ class Vayu extends ChangeNotifier {
   }
 
   Future<void> option(Json delta) async {
-    if (working) return;
+    if (working || active && delta.containsKey('directIran')) return;
     try {
       if (delta.keys.any(const {'agent', 'minutes', 'ready'}.contains)) {
         await cancelMaintenance();
@@ -692,10 +693,16 @@ class Vayu extends ChangeNotifier {
       'id': nodeId(node),
       'system': system,
       'mode': mode,
+      'directIran': directIran,
       'checks': checks,
       'smart': smart,
     };
-    final config = runtimeConfig(node, ports.first, tun);
+    final config = runtimeConfig(
+      node,
+      ports.first,
+      tun,
+      directIran: directIran,
+    );
     final inbound = config['inbounds'] as List;
     for (int i = 0; i < targets.length; i++) {
       inbound.add(probeInbound('health$i', checks[i], targets[i]));

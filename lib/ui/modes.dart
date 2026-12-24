@@ -214,7 +214,16 @@ extension ConnectionModes on _Shell {
             onTap: () => go(3),
             child: Padding(
               padding: const EdgeInsets.only(top: 5, bottom: 3),
-              child: txt(caption, 12, pale),
+              child: s.directIran
+                  ? txt(
+                      t(
+                        'ایران مستقیم  •  سایر مقصدها از سرور',
+                        'Iran direct  •  Other traffic via server',
+                      ),
+                      12,
+                      peach,
+                    )
+                  : txt(caption, 12, pale),
             ),
           ),
       ],

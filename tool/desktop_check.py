@@ -69,11 +69,18 @@ def check(folder):
             try:
                 assert worker.stdout.readline().strip() in ("VAYU/tun", "VAYU/proxy")
                 proxy = send(worker, "getFreePorts", count=1)["ports"][0]
+                geo = folder.resolve() / "data" / "flutter_assets" / "assets" / "geo"
+                for name in ("geoip.dat", "geosite.dat"):
+                    assert (geo / name).read_bytes() == (Path(__file__).resolve().parents[1] / "assets" / "geo" / name).read_bytes()
                 cfg = {
                     "log":{"loglevel":"none"},
+                    "env":{"xray.location.asset": str(geo)},
+                    "routing":{"domainStrategy":"AsIs","rules":[
+                        {"type":"field","ip":["geoip:ir"],"outboundTag":"local"},
+                        {"type":"field","domain":["geosite:ir"],"outboundTag":"local"}]},
                     "inbounds":[{"protocol":"socks","listen":"127.0.0.1",
                                  "port":proxy,"settings":{"udp":True}}],
-                    "outbounds":[{"protocol":"freedom","settings":{"firewall":[
+                    "outbounds":[{"tag":"local","protocol":"freedom","settings":{"firewall":[
                         {"action":"allow","ip":["127.0.0.1"],"port":str(port),"network":"tcp"}]}}]
                 }
                 send(worker, "runXray", xrayJson=json.dumps(cfg))
@@ -81,7 +88,7 @@ def check(folder):
                 exchange(proxy, port, True)
                 send(worker, "stopXray")
                 assert not send(worker, "getXrayState")["running"]
-                print("PASS worker, HTTP, SOCKS5 and shutdown")
+                print("PASS packaged GeoIP and GeoSite loading, worker, HTTP, SOCKS5 and shutdown")
             finally:
                 worker.stdin.close()
                 worker.wait(timeout=10)

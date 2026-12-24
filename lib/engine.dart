@@ -380,7 +380,27 @@ Future<String?> pickQR() async {
 const proxyPort = 10808;
 const proxyEndpoint = '127.0.0.1:$proxyPort';
 
-Json runtimeConfig(Json o, int metrics, bool tun) {
+Json runtimeConfig(Json o, int metrics, bool tun, {bool directIran = false}) {
+  final primary = <String, dynamic>{
+    'tag': 'in',
+    if (tun) ...{
+      'protocol': 'tun',
+      'settings': {'name': 'vayu', 'mtu': 1500},
+    } else ...{
+      'listen': '127.0.0.1',
+      'port': proxyPort,
+      'protocol': 'socks',
+      'settings': {'udp': true, 'ip': '127.0.0.1', 'auth': 'noauth'},
+    },
+    // TUN normally sees only a destination IP. Inspect the visible hostname
+    // for the routing decision without rewriting the actual destination.
+    if (directIran)
+      'sniffing': {
+        'enabled': true,
+        'destOverride': ['http', 'tls', 'quic'],
+        'routeOnly': true,
+      },
+  };
   return {
     'log': {'loglevel': 'none'},
     'stats': {},
@@ -388,24 +408,32 @@ Json runtimeConfig(Json o, int metrics, bool tun) {
       'system': {'statsInboundDownlink': true, 'statsInboundUplink': true},
     },
     'metrics': {'listen': '127.0.0.1:$metrics'},
-    'inbounds': <Json>[
-      tun
-          ? {
-              'tag': 'in',
-              'protocol': 'tun',
-              'settings': {'name': 'vayu', 'mtu': 1500},
-            }
-          : {
-              'tag': 'in',
-              'listen': '127.0.0.1',
-              'port': proxyPort,
-              'protocol': 'socks',
-              'settings': {'udp': true, 'ip': '127.0.0.1', 'auth': 'noauth'},
-            },
-    ],
-    'outbounds': [
+    'inbounds': <Json>[primary],
+    // Unmatched connections and health checks always use the first outbound.
+    'outbounds': <Json>[
       {...o, 'tag': 'proxy'},
+      if (directIran) {'tag': 'direct-ir', 'protocol': 'freedom'},
     ],
+    if (directIran)
+      'routing': {
+        'domainStrategy': 'AsIs',
+        'rules': [
+          for (final match in [
+            {
+              'domain': ['geosite:ir'],
+            },
+            {
+              'ip': ['geoip:ir'],
+            },
+          ])
+            {
+              'type': 'field',
+              'inboundTag': ['in'],
+              ...match,
+              'outboundTag': 'direct-ir',
+            },
+        ],
+      },
   };
 }
 

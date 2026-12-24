@@ -104,6 +104,7 @@ class Tunnel : VpnService() {
                 }
                 LibXray.setDNS(controller, "$dns:53")
                 cfg.put("env", JSONObject().put("xray.tun.fd", device.fd.toString()))
+                prepareGeoAssets(cfg)
                 val payload = JSONObject().put("xrayJson", cfg.toString())
                 val command =
                     JSONObject()
